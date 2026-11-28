@@ -582,11 +582,13 @@ function CropRows({
 const FAMILY_COLOR: Record<string, string> = {
   Brassicas: "#d7e4c8",
   Alliums: "#efe3c2",
+  Umbellifers: "#f3e2c4",
   Legumes: "#e7d7c4",
   Solanaceae: "#f0d5cc",
-  "Roots/Umbellifers": "#f3e2c4",
   Cucurbits: "#dce8c8",
-  "Leafy/other": "#e4e7df",
+  "Beet and chard": "#f0d4d4",
+  "Lettuce and salad": "#e3efd4",
+  "Other or perennial": "#e4e7df",
 };
 
 function BedHistory({ bedId, season, spans, years }: { bedId: string; season: number; spans: AdvicePlanting[]; years: number }) {

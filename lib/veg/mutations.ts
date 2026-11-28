@@ -1149,6 +1149,9 @@ export function saveQuickPlanting(input: {
   notes: string;
   customTasks: { title: string; dueDate: string; taskType?: string; repeatEveryDays?: number | null; repeatUntil?: string | null }[];
   id?: string;
+  successionGroupId?: string | null;
+  successionIndex?: number | null;
+  successionCount?: number | null;
 }): ActionResult<{ id: string }> {
   if (!parseISODate(input.fieldDate)) return { ok: false, error: "Choose a real sowing or transplant date." };
   if (input.method === "transplanted" && !parseISODate(input.nurserySowDate)) {
@@ -1224,7 +1227,17 @@ export function saveQuickPlanting(input: {
         if (task.taskKey) tx.delete(tasks).where(eq(tasks.id, task.id)).run();
       }
     } else {
-      tx.insert(plantings).values({ ...values, id, bedFeet, createdAt: now }).run();
+      tx.insert(plantings)
+        .values({
+          ...values,
+          id,
+          bedFeet,
+          createdAt: now,
+          successionGroupId: input.successionGroupId ?? null,
+          successionIndex: input.successionIndex ?? null,
+          successionCount: input.successionCount ?? null,
+        })
+        .run();
     }
     const drafts = basicPlantingTasks({
       cropName: crop.name,

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { PageHeader } from "@/components/floral";
+import { ClearPlantings } from "@/components/settings/clear-plantings";
 import { enableSection, updateUnits } from "@/lib/actions";
 import { loadProfile } from "@/lib/records";
 import type { Section } from "@/lib/sections";
@@ -42,6 +43,7 @@ export default async function SettingsPage() {
           </form>
         ))}
       </section>
+      <ClearPlantings />
       {isAdmin ? (
         <p className="text-sm">
           <Link href="/admin" className="underline">

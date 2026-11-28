@@ -20,6 +20,17 @@ describe("assessFrostRisk", () => {
     expect(result.suggestedFieldDate).toBe("2026-04-12");
   });
 
+  it("warns, and does not block, when beetroot goes out in January", () => {
+    const result = assessFrostRisk({
+      tolerance: "half_hardy",
+      fieldPlantingDate: "2026-01-12",
+      lastHarvestDate: "2026-04-06",
+      ...oxford,
+    });
+    expect(result.warnings[0]?.message).toContain("Heavy frost risk: consider frost cloth or a later date");
+    expect(result.warnings[0]?.severity).toBe("caution");
+  });
+
   it("lets hardy crops go out before the last frost without a warning", () => {
     const result = assessFrostRisk({
       tolerance: "hardy",

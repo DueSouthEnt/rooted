@@ -13,6 +13,7 @@ import { gardenerBedName } from "@/lib/veg/bed-name";
 import { cropMatchesQuery, ukCropName } from "@/lib/veg/crop-names";
 import { formatMedium } from "@/lib/veg/dates";
 import { METHOD_LABEL } from "@/lib/veg/labels";
+import type { AdvicePlanting, BedRef, CompanionRule } from "@/lib/veg/advice";
 import type { FrostContext } from "@/lib/veg/queries";
 import type { BlockView, CropView, PlantingView, TaskView } from "@/lib/veg/views";
 
@@ -26,6 +27,10 @@ export function PlanWorkspace({
   frost,
   tasks = [],
   standardBedLengthM = 15,
+  rules = [],
+  spans = [],
+  bedRefs = [],
+  rotationYears = 3,
 }: {
   crops: CropView[];
   blocks: BlockView[];
@@ -37,6 +42,10 @@ export function PlanWorkspace({
   frostRiskIds?: string[];
   tasks?: TaskView[];
   standardBedLengthM?: number;
+  rules?: CompanionRule[];
+  spans?: AdvicePlanting[];
+  bedRefs?: BedRef[];
+  rotationYears?: number;
 }) {
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
@@ -182,6 +191,10 @@ export function PlanWorkspace({
         today={today}
         frost={frost}
         defaultBedLengthM={standardBedLengthM}
+        rules={rules}
+        spans={spans}
+        bedRefs={bedRefs}
+        rotationYears={rotationYears}
       />
     </div>
   );

@@ -37,6 +37,10 @@ import {
   updatePlanting,
 } from "@/lib/veg/mutations";
 import { usingFarm } from "@/lib/veg/memory";
+import { addDaysISO, diffDays } from "@/lib/veg/dates";
+import { composePlantingDates, successionOffsets } from "@/lib/veg/planting-form";
+import { importSproutHistory } from "@/lib/veg/sprout-import";
+import { loadProfile } from "@/lib/records";
 
 function refresh() {
   revalidatePath("/veg", "layout");
@@ -215,8 +219,51 @@ export async function saveUserVarietyAction(input: {
   return result;
 }
 
-export async function saveQuickPlantingAction(input: Parameters<typeof saveQuickPlanting>[0]) {
-  const result = await usingFarm(() => saveQuickPlanting(input));
+export async function saveQuickPlantingAction(input: Parameters<typeof saveQuickPlanting>[0] & { successionCount?: number }) {
+  const { successionCount: countFromForm, ...rest } = input;
+  const count = input.id ? 1 : Math.min(24, Math.max(1, Math.round(countFromForm ?? 1)));
+  if (count === 1) {
+    const result = await usingFarm(() => saveQuickPlanting(rest));
+    if (result.ok) refresh();
+    return result;
+  }
+  let first;
+  try {
+    first = composePlantingDates(rest);
+  } catch {
+    return { ok: false as const, error: "Those dates do not work out. Check the numbers." };
+  }
+  const step = Math.max(1, diffDays(first.lastHarvestDate, first.firstHarvestDate) + 1);
+  const offsets = successionOffsets(count, step);
+  const groupId = crypto.randomUUID();
+  let last: Awaited<ReturnType<typeof saveQuickPlanting>> = { ok: false, error: "No successions were saved." };
+  for (let index = 0; index < offsets.length; index += 1) {
+    const shift = offsets[index];
+    last = await usingFarm(() =>
+      saveQuickPlanting({
+        ...rest,
+        id: undefined,
+        fieldDate: addDaysISO(first.fieldPlantingDate, shift),
+        nurserySowDate: addDaysISO(first.nurseryStartDate ?? first.fieldPlantingDate, shift),
+        manualFieldDate: addDaysISO(first.fieldPlantingDate, shift),
+        manualFirstHarvest: addDaysISO(first.firstHarvestDate, shift),
+        manualLastHarvest: addDaysISO(first.lastHarvestDate, shift),
+        successionGroupId: groupId,
+        successionIndex: index + 1,
+        successionCount: count,
+        notes: [rest.notes.trim(), `Succession ${index + 1} of ${count}`].filter(Boolean).join("\n"),
+      }),
+    );
+    if (!last.ok) return last;
+  }
+  refresh();
+  return last;
+}
+
+export async function importSproutHistoryAction() {
+  const profile = await loadProfile();
+  if (!profile.isAdmin) return { ok: false as const, error: "Only an admin can import the 2026 sheet." };
+  const result = await usingFarm(() => importSproutHistory());
   if (result.ok) refresh();
   return result;
 }

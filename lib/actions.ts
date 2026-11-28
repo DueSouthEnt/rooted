@@ -1130,6 +1130,19 @@ export async function deleteSuccessionGroup(farmId: string, groupId: string) {
   return { ok: true as const, ids: members.map((item) => item.id) };
 }
 
+export async function clearMyPlantingsAction(): Promise<{ ok: true; removed: number } | { ok: false; error: string }> {
+  const { supabase, user } = await requireUser();
+  const { data: farms, error } = await supabase.from("farms").select("id").eq("user_id", user.id);
+  if (error) return { ok: false, error: "Could not find your garden." };
+  const ids = (farms ?? []).map((farm) => farm.id as string);
+  if (ids.length === 0) return { ok: true, removed: 0 };
+  const flowers = await supabase.from("plantings").delete().in("farm_id", ids).select("id");
+  const veg = await supabase.from("veg_plantings").delete().in("farm_id", ids).select("id");
+  if (flowers.error || veg.error) return { ok: false, error: flowers.error?.message || veg.error?.message || "Could not clear the plantings." };
+  revalidatePath("/", "layout");
+  return { ok: true, removed: (flowers.data?.length ?? 0) + (veg.data?.length ?? 0) };
+}
+
 export async function listFarms() {
   const { supabase, user, displayName, units } = await loadProfile();
   const { data, error } = await supabase.from("farms").select("*").order("created_at");

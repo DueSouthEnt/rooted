@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { deleteAccount, setApproved } from "@/app/admin/actions";
+import { ImportHistory } from "@/components/admin/import-history";
 import { loadProfile } from "@/lib/records";
 import { homeForSections } from "@/lib/sections";
 
@@ -26,6 +27,7 @@ export default async function AdminPage() {
       {error ? <p className="mt-4 text-sm text-destructive">{error.message}</p> : null}
       <AccountList title="Waiting" accounts={pending} empty="Nobody is waiting." />
       <AccountList title="Approved" accounts={approved} empty="No approved accounts yet." />
+      <ImportHistory />
     </main>
   );
 }

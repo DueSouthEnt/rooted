@@ -98,10 +98,11 @@ export function AddPlantingDialog({
   const [manualField, setManualField] = useState<string | null>(editing?.fieldPlantingDate ?? null);
   const [daysToMaturity, setDaysToMaturity] = useState(editing?.daysToMaturity ?? 60);
   const [manualFirst, setManualFirst] = useState<string | null>(editing?.firstHarvestDate ?? null);
-  const [windowAmount, setWindowAmount] = useState(editing?.harvestWindowDays ?? 21);
-  const [windowUnit, setWindowUnit] = useState<HarvestWindowUnit>("days");
+  const [windowAmount, setWindowAmount] = useState(Math.max(1, Math.round((editing?.harvestWindowDays ?? 21) / 7)));
+  const [windowUnit, setWindowUnit] = useState<HarvestWindowUnit>("weeks");
   const [manualLast, setManualLast] = useState<string | null>(editing?.lastHarvestDate ?? null);
   const [bedCount, setBedCount] = useState(editing?.bedsNeeded ?? 1);
+  const [successionCount, setSuccessionCount] = useState(editing?.successionCount ?? 1);
   const [lengthM, setLengthM] = useState(editing?.bedLengthM && editing.bedLengthM > 0 ? editing.bedLengthM : defaultBedLengthM);
   const [displayUnit, setDisplayUnit] = useState<"m" | "ft">("m");
   const [rows, setRows] = useState(editing?.rowsPerBed ?? 3);
@@ -169,9 +170,9 @@ export function AddPlantingDialog({
     setCreating(false);
     setMethod(crop.plantingMethod);
     setDaysToMaturity(crop.daysToMaturity);
-    setDaysInNursery(crop.daysInNursery || 28);
-    setWindowAmount(crop.harvestWindowDays);
-    setWindowUnit("days");
+    setDaysInNursery(crop.daysInNursery > 0 ? crop.daysInNursery : 28);
+    setWindowAmount(Math.max(1, Math.round((crop.harvestWindowDays || 21) / 7)));
+    setWindowUnit("weeks");
     setRows(crop.rowsPerBed);
     setSpacingCm(Math.round(crop.inRowSpacingIn * 2.54));
     setManualField(null);
@@ -225,7 +226,7 @@ export function AddPlantingDialog({
       yieldIsEstimate: true,
       dtmIsTypical: false,
       userCreated: true,
-      rotationFamily: "Leafy/other",
+      rotationFamily: "Other or perennial",
     };
     setExtra(made);
     choose(made);
@@ -261,6 +262,7 @@ export function AddPlantingDialog({
       expectedHarvest: harvestAmount.trim() ? Number(harvestAmount) : null,
       expectedRevenue: revenue.trim() ? Number(revenue) : null,
       notes,
+      successionCount: editing ? 1 : successionCount,
       customTasks: taskRows.map((task) => ({
         title: task.title,
         dueDate: task.dueDate,
@@ -406,7 +408,34 @@ export function AddPlantingDialog({
               </Button>
             </div>
           ) : null}
-          {selected ? <p className="text-sm">Using {selected.name} · {selected.cultivar}</p> : null}
+          {selected ? (
+            <Field label="Cultivar">
+              <select
+                data-testid="variety-select"
+                className={controlClass}
+                value={selected.id}
+                onChange={(event) => {
+                  if (event.target.value === "new") {
+                    setCreating(true);
+                    setCustom({ ...custom, cropName: ukCropName(selected.name) });
+                    return;
+                  }
+                  const crop = varieties.find((item) => item.id === event.target.value);
+                  if (crop) choose(crop);
+                }}
+              >
+                {varieties
+                  .filter((crop) => ukCropName(crop.name) === ukCropName(selected.name))
+                  .map((crop) => (
+                    <option key={crop.id} value={crop.id}>
+                      {crop.cultivar}
+                    </option>
+                  ))}
+                <option value="new">Add your own variety</option>
+              </select>
+            </Field>
+          ) : null}
+          {selected ? <p className="text-sm">Using {ukCropName(selected.name)} · {selected.cultivar}</p> : null}
 
           <div className="flex gap-2">
             <Button type="button" data-testid="method-direct" variant={method === "direct_seeded" ? "default" : "outline"} onClick={() => { setMethod("direct_seeded"); setManualField(null); }}>
@@ -422,8 +451,17 @@ export function AddPlantingDialog({
               <Field label="Nursery sow date">
                 <Input type="date" value={nurserySow} onChange={(event) => { setNurserySow(event.target.value); setManualField(null); }} />
               </Field>
-              <Field label="Days in the nursery" hint="This sets the transplant date. You can still change that date.">
-                <Input type="number" value={daysInNursery} onChange={(event) => { setDaysInNursery(Number(event.target.value)); setManualField(null); }} />
+              <Field label="Weeks in the nursery" hint="The transplant date is this many weeks after sowing. You can still change that date.">
+                <Input
+                  data-testid="nursery-weeks"
+                  type="number"
+                  min={1}
+                  value={Math.max(1, Math.round(daysInNursery / 7))}
+                  onChange={(event) => {
+                    setDaysInNursery(Math.max(1, Number(event.target.value) || 1) * 7);
+                    setManualField(null);
+                  }}
+                />
               </Field>
             </div>
           ) : null}
@@ -446,13 +484,35 @@ export function AddPlantingDialog({
             <Field label="First harvest" hint={dates ? `Worked out as ${formatMedium(dates.computedFirstHarvest)}` : undefined}>
               <Input type="date" value={dates?.firstHarvestDate ?? ""} onChange={(event) => setManualFirst(event.target.value)} />
             </Field>
-            <Field label="Harvest window">
-              <div className="flex gap-2">
-                <Input type="number" value={windowAmount} onChange={(event) => { setWindowAmount(Number(event.target.value)); setManualLast(null); }} />
-                <select className={controlClass} value={windowUnit} onChange={(event) => { setWindowUnit(event.target.value as HarvestWindowUnit); setManualLast(null); }}>
-                  <option value="days">days</option>
-                  <option value="weeks">weeks</option>
-                </select>
+            <Field label="Harvest window" hint="How many weeks you keep picking. The next succession is ready as this one ends.">
+              <div className="flex flex-wrap items-center gap-2" data-testid="harvest-weeks">
+                {[1, 2, 3].map((weeks) => (
+                  <Button
+                    key={weeks}
+                    type="button"
+                    variant={windowUnit === "weeks" && windowAmount === weeks ? "default" : "outline"}
+                    onClick={() => {
+                      setWindowUnit("weeks");
+                      setWindowAmount(weeks);
+                      setManualLast(null);
+                    }}
+                  >
+                    {weeks} {weeks === 1 ? "week" : "weeks"}
+                  </Button>
+                ))}
+                <Input
+                  data-testid="harvest-week-count"
+                  type="number"
+                  min={1}
+                  className="w-20"
+                  aria-label="Harvest window in weeks"
+                  value={windowAmount}
+                  onChange={(event) => {
+                    setWindowUnit("weeks");
+                    setWindowAmount(Math.max(1, Number(event.target.value) || 1));
+                    setManualLast(null);
+                  }}
+                />
               </div>
             </Field>
             <Field label="End of harvest">
@@ -460,7 +520,7 @@ export function AddPlantingDialog({
             </Field>
           </div>
           {warnings.length > 0 ? (
-            <ul className="grid gap-1 rounded-lg bg-warning px-3 py-2 text-sm text-warning-foreground">
+            <ul data-testid="frost-warning" className="grid gap-1 rounded-lg bg-warning px-3 py-2 text-sm text-warning-foreground">
               {warnings.map((warning) => <li key={warning.code}>{warning.message}</li>)}
             </ul>
           ) : null}
@@ -477,8 +537,20 @@ export function AddPlantingDialog({
               />
             </Field>
             <Field label="Number of beds">
-              <Input type="number" min={1} value={bedCount} onChange={(event) => setBedCount(Number(event.target.value))} />
+              <Input data-testid="bed-count" type="number" min={1} value={bedCount} onChange={(event) => setBedCount(Number(event.target.value))} />
             </Field>
+            {editing ? null : (
+              <Field label="Successions" hint="Each one is ready to harvest as the previous harvest ends.">
+                <Input
+                  data-testid="succession-count"
+                  type="number"
+                  min={1}
+                  max={24}
+                  value={successionCount}
+                  onChange={(event) => setSuccessionCount(Math.max(1, Math.min(24, Number(event.target.value) || 1)))}
+                />
+              </Field>
+            )}
             <Field label="Rows per bed">
               <Input type="number" min={1} value={rows} onChange={(event) => setRows(Number(event.target.value))} />
             </Field>
@@ -506,7 +578,7 @@ export function AddPlantingDialog({
           <div className="grid gap-2">
             <p className="text-[11px] font-medium tracking-[0.14em] text-muted-foreground uppercase">Tasks</p>
             <ul className="text-sm text-muted-foreground">
-              {method === "transplanted" ? <li>Sow in the nursery, pot on, then transplant.</li> : <li>Direct sow on the field date.</li>}
+              {method === "transplanted" ? <li>Sow in the nursery, pot on if it is in for three weeks or more, harden off, then transplant.</li> : <li>Direct sow on the field date. Flame weeding, if you want it, goes on before the seedlings emerge.</li>}
               <li>Start the harvest on {dates ? formatMedium(dates.firstHarvestDate) : "the first pick"}.</li>
             </ul>
             {taskRows.map((task, index) => (
@@ -531,13 +603,39 @@ export function AddPlantingDialog({
                 />
               </div>
             ))}
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setTaskRows([...taskRows, { title: "", dueDate: dates ? addDaysISO(dates.fieldPlantingDate, 7) : today, taskType: "weeding", ...emptyRepeat(dates?.lastHarvestDate ?? "") }])}
-            >
-              <Plus /> Add a task
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setTaskRows([...taskRows, { title: "Prepare the bed", dueDate: dates ? addDaysISO(dates.fieldPlantingDate, -7) : today, taskType: "prep_bed", ...emptyRepeat(dates?.lastHarvestDate ?? "") }])}
+              >
+                <Plus /> Bed prep
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setTaskRows([...taskRows, { title: "Weed", dueDate: dates ? addDaysISO(dates.fieldPlantingDate, 14) : today, taskType: "weeding", ...emptyRepeat(dates?.lastHarvestDate ?? "") }])}
+              >
+                <Plus /> Weeding
+              </Button>
+              {method === "direct_seeded" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  data-testid="add-flame-weeding"
+                  onClick={() => setTaskRows([...taskRows, { title: "Flame weed before emergence", dueDate: dates ? addDaysISO(dates.fieldPlantingDate, -2) : today, taskType: "weeding", ...emptyRepeat(dates?.lastHarvestDate ?? "") }])}
+                >
+                  <Plus /> Flame weeding
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setTaskRows([...taskRows, { title: "", dueDate: dates ? addDaysISO(dates.fieldPlantingDate, 7) : today, taskType: "weeding", ...emptyRepeat(dates?.lastHarvestDate ?? "") }])}
+              >
+                <Plus /> Add a task
+              </Button>
+            </div>
           </div>
           <Field label="Notes">
             <Textarea value={notes} onChange={(event) => setNotes(event.target.value)} />
