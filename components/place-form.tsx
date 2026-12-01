@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Disclaimer } from "@/components/disclaimer";
 import { MapPin } from "@/components/map-pin";
 import type { ActionState } from "@/lib/actions";
+import { pickDate } from "@/components/date-field";
 import { formatDate } from "@/lib/dates";
 import { RHS_RATINGS } from "@/lib/hardiness";
 
@@ -245,7 +246,7 @@ export function PlaceForm({
             type="date"
             name="lastSpring"
             value={climate.lastSpring}
-            onChange={(event) => setClimate({ ...climate, lastSpring: event.target.value, frostFree: false, source: "manual" })}
+            onChange={(event) => pickDate(event, (lastSpring) => setClimate({ ...climate, lastSpring, frostFree: false, source: "manual" }))}
           />
         </label>
         <label className="text-sm">
@@ -255,7 +256,7 @@ export function PlaceForm({
             type="date"
             name="firstAutumn"
             value={climate.firstAutumn}
-            onChange={(event) => setClimate({ ...climate, firstAutumn: event.target.value, frostFree: false, source: "manual" })}
+            onChange={(event) => pickDate(event, (firstAutumn) => setClimate({ ...climate, firstAutumn, frostFree: false, source: "manual" }))}
           />
         </label>
         <label className="text-sm">

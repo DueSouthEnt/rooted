@@ -486,8 +486,12 @@ function Bar({
       role="button"
       tabIndex={0}
       data-testid={`gantt-bar-${planting.id}`}
+      data-sow={planting.nurseryStartDate ?? planting.fieldPlantingDate}
+      data-field={planting.fieldPlantingDate}
+      data-harvest-start={planting.firstHarvestDate}
+      data-harvest-end={planting.lastHarvestDate}
       className="relative z-20 h-7 w-full cursor-grab touch-none active:cursor-grabbing"
-      title={`${plantingTitle(planting.cropName, planting.cultivar)}. Click to edit, or drag onto a bed or back to the list.`}
+      title={`${plantingTitle(planting.cropName, planting.cultivar)}. ${planting.nurseryStartDate ? `Sown in the nursery ${formatMedium(planting.nurseryStartDate)}. Transplant ${formatMedium(planting.fieldPlantingDate)}.` : `Sown in the field ${formatMedium(planting.fieldPlantingDate)}.`} Harvest ${formatMedium(planting.firstHarvestDate)}–${formatMedium(planting.lastHarvestDate)}. Click to edit, or drag onto a bed or back to the list.`}
       onPointerDown={(event) => {
         if (event.pointerType === "mouse" && event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -525,8 +529,11 @@ function Bar({
           return;
         }
         const width = event.currentTarget.getBoundingClientRect().width || 1;
-        const days = Math.round(((event.clientX - current.x) / width) * yearLength(season));
-        if (Math.abs(event.clientX - current.x) > Math.abs(event.clientY - current.y) && Math.abs(days) >= 1) onShift(planting.id, days);
+        const dx = event.clientX - current.x;
+        const dy = event.clientY - current.y;
+        const days = Math.round((dx / width) * yearLength(season));
+        if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) >= width * 0.02 && Math.abs(days) >= 1) onShift(planting.id, days);
+        else if (Math.hypot(dx, dy) < 24) onEdit(planting.id);
         else onDrop(planting.id, event.clientX, event.clientY);
       }}
       onPointerCancel={() => {

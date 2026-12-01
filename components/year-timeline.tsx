@@ -62,7 +62,12 @@ export function YearTimeline({
     setRows(plantings);
   }
   const days = diffDays(`${season}-01-01`, `${season}-12-31`) + 1;
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const months = monthNames.map((name, index) => {
+    const start = `${season}-${String(index + 1).padStart(2, "0")}-01`;
+    const next = index === 11 ? `${season + 1}-01-01` : `${season}-${String(index + 2).padStart(2, "0")}-01`;
+    return { name, width: (diffDays(start, next) / days) * 100 };
+  });
   const todayLeft = today.startsWith(String(season)) ? (diffDays(`${season}-01-01`, today) / days) * 100 : null;
   const springLeft = lastSpring ? frostMarker(lastSpring, season) : null;
   const autumnLeft = firstAutumn ? frostMarker(firstAutumn, season) : null;
@@ -454,8 +459,8 @@ export function YearTimeline({
               <div className="sticky left-0 z-30 border-r bg-card px-3 py-2 text-xs text-muted-foreground">Bed</div>
               <div>
                 <div className="flex">
-                  {months.map((monthName) => (
-                    <div key={monthName} className="w-[8.333%] border-l px-1 py-1 text-[11px] text-muted-foreground">{monthName}</div>
+                  {months.map((month) => (
+                    <div key={month.name} className="border-l px-1 py-1 text-[11px] text-muted-foreground" style={{ width: `${month.width}%` }}>{month.name}</div>
                   ))}
                 </div>
                 <div className="relative h-4 border-t">
@@ -688,7 +693,8 @@ function Bar({
         }
         const dx = event.clientX - started.x;
         const dy = event.clientY - started.y;
-        if (Math.abs(dx) > Math.abs(dy) && Math.abs(moved) >= 1) onShift(planting.id, moved);
+        if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) >= started.width * 0.02 && Math.abs(moved) >= 1) onShift(planting.id, moved);
+        else if (Math.hypot(dx, dy) < 24) onEdit(planting);
       }}
       onPointerCancel={() => {
         origin.current = null;

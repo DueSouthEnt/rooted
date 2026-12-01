@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { createTaskAction, deleteTaskAction, rescheduleTaskAction, setTaskStatusAction, updateTaskAction } from "@/app/veg/actions";
+import { pickDate } from "@/components/date-field";
 import { controlClass, Field } from "@/components/veg/field";
 import { PageHeader } from "@/components/veg/page-header";
 import { Button } from "@/components/veg/ui/button";
@@ -348,7 +349,7 @@ export function TaskBoard({
             }}
           >
             <Field label="Task"><Input data-testid="task-title" value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} required /></Field>
-            <Field label="Date"><Input type="date" value={draft.dueDate} onChange={(event) => setDraft({ ...draft, dueDate: event.target.value })} required /></Field>
+            <Field label="Date"><Input type="date" value={draft.dueDate} onChange={(event) => pickDate(event, (dueDate) => setDraft({ ...draft, dueDate }))} required /></Field>
             <Field label="Type">
               <TaskTypeSelect
                 value={draft.taskType}

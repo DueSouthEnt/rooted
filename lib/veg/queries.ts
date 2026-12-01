@@ -1,4 +1,5 @@
 import { sortByBedLabel } from "@/lib/bed-order";
+import { asCalendarDate } from "@/lib/veg/dates";
 import { eq, getDb } from "@/lib/veg/memory";
 import { gardenerBedName } from "@/lib/veg/bed-name";
 import { beds, blocks, companions, crops, customTaskTypes, farmAreas, farmSettings, frostLocations, plantingBeds, plantings, tasks } from "@/lib/veg/tables";
@@ -203,10 +204,10 @@ function listPlantingsSync(seasonYear: number): PlantingView[] {
     yieldPer100BedFeet: row.crop.yieldPer100BedFeet,
     dateMode: row.planting.dateMode as DateMode,
     anchorDate: row.planting.anchorDate,
-    nurseryStartDate: row.planting.nurseryStartDate,
-    fieldPlantingDate: row.planting.fieldPlantingDate,
-    firstHarvestDate: row.planting.firstHarvestDate,
-    lastHarvestDate: row.planting.lastHarvestDate,
+    nurseryStartDate: asCalendarDate(row.planting.nurseryStartDate as string | null),
+    fieldPlantingDate: asCalendarDate(row.planting.fieldPlantingDate as string | null) ?? String(row.planting.fieldPlantingDate ?? ""),
+    firstHarvestDate: asCalendarDate(row.planting.firstHarvestDate as string | null) ?? String(row.planting.firstHarvestDate ?? ""),
+    lastHarvestDate: asCalendarDate(row.planting.lastHarvestDate as string | null) ?? String(row.planting.lastHarvestDate ?? ""),
     bedFeet: row.planting.bedFeet,
     predictedYield: row.planting.predictedYield,
     yieldUnit: row.planting.yieldUnit,

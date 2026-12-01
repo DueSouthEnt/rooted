@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { Map as LeafletMap, LeafletMouseEvent } from "leaflet";
 import { deleteBlockAction, deleteFarmAreaAction, saveDisplayUnitAction, saveFarmAreaAction, saveFrostSettingsAction, saveMapBlockAction, saveStandardBedLengthAction } from "@/app/veg/actions";
+import { pickDate } from "@/components/date-field";
 import { Button } from "@/components/veg/ui/button";
 import { Input } from "@/components/veg/ui/input";
 import { assignPlantingBedsAction } from "@/app/veg/actions";
@@ -1414,7 +1415,7 @@ export function SatelliteFarm({
               Outline only
             </Button>
           </div>
-          <Input data-testid="map-date" type="date" value={watchDate} onChange={(event) => setWatchDate(event.target.value)} />
+          <Input data-testid="map-date" type="date" value={watchDate} onChange={(event) => pickDate(event, setWatchDate)} />
           <input
             data-testid="map-date-slider"
             type="range"

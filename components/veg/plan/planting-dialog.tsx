@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createPlantingsAction, updatePlantingAction } from "@/app/veg/actions";
+import { pickDate } from "@/components/date-field";
 import { controlClass, Field } from "@/components/veg/field";
 import { Button } from "@/components/veg/ui/button";
 import { Checkbox } from "@/components/veg/ui/checkbox";
@@ -358,7 +359,7 @@ export function PlantingDialog({
               </select>
             </Field>
             <Field label={draft.dateMode === "field_planting" ? "Field planting date" : "Target first harvest"}>
-              <Input type="date" className="num" value={draft.anchorDate} onChange={(event) => update({ anchorDate: event.target.value })} required />
+              <Input type="date" className="num" value={draft.anchorDate} onChange={(event) => pickDate(event, (value) => update({ anchorDate: value }))} required />
             </Field>
           </div>
 

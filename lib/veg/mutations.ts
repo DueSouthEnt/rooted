@@ -12,7 +12,7 @@ import {
   toMetres,
   type LatLng,
 } from "@/lib/veg/bed-layout";
-import { addDaysISO, parseISODate } from "@/lib/veg/dates";
+import { addDaysISO, asCalendarDate, parseISODate } from "@/lib/veg/dates";
 import { TASK_TYPE_CHOICES } from "@/lib/veg/labels";
 import { repeatDates, slugTaskType } from "@/lib/veg/repeat";
 import { gardenerBedName } from "@/lib/veg/bed-name";
@@ -1155,8 +1155,13 @@ export function saveQuickPlanting(input: {
   successionIndex?: number | null;
   successionCount?: number | null;
 }): ActionResult<{ id: string }> {
-  if (!parseISODate(input.fieldDate)) return { ok: false, error: "Choose a real sowing or transplant date." };
-  if (input.method === "transplanted" && !parseISODate(input.nurserySowDate)) {
+  const fieldDate = asCalendarDate(input.fieldDate);
+  const nurserySowDate = asCalendarDate(input.nurserySowDate);
+  const manualFieldDate = asCalendarDate(input.manualFieldDate);
+  const manualFirstHarvest = asCalendarDate(input.manualFirstHarvest);
+  const manualLastHarvest = asCalendarDate(input.manualLastHarvest);
+  if (!fieldDate) return { ok: false, error: "Choose a real sowing or transplant date." };
+  if (input.method === "transplanted" && !nurserySowDate) {
     return { ok: false, error: "Choose the nursery sowing date." };
   }
   const db = getDb();
@@ -1164,7 +1169,14 @@ export function saveQuickPlanting(input: {
   if (!crop) return { ok: false, error: "Choose a variety." };
   let dates;
   try {
-    dates = composePlantingDates(input);
+    dates = composePlantingDates({
+      ...input,
+      fieldDate,
+      nurserySowDate: nurserySowDate ?? fieldDate,
+      manualFieldDate,
+      manualFirstHarvest,
+      manualLastHarvest,
+    });
   } catch {
     return { ok: false, error: "Those dates do not work out. Check the numbers." };
   }
