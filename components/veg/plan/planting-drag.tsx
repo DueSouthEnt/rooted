@@ -22,6 +22,7 @@ export function PlantingDragSurface({
   onDragEnd,
   onDrop,
   onActivate,
+  onMove,
   onPlace,
 }: {
   id: string;
@@ -33,6 +34,7 @@ export function PlantingDragSurface({
   onDrop: (id: string, point: { x: number; y: number }) => void;
   /** A press that does not move. Dragging past a few pixels places the planting instead. */
   onActivate: (id: string) => void;
+  onMove?: (point: { x: number; y: number }) => void;
   /** The "Put on a bed" control. Defaults to the same action as a click. */
   onPlace?: (id: string) => void;
 }) {
@@ -56,10 +58,11 @@ export function PlantingDragSurface({
     <>
       <div
         data-testid={testId}
-        className="planting-card cursor-grab rounded-lg border bg-background px-2 py-1.5 text-sm active:cursor-grabbing"
+        className="planting-card cursor-grab rounded-lg border bg-background px-2 py-1.5 text-sm select-none active:cursor-grabbing"
         onPointerDown={(event) => {
           if (event.pointerType === "mouse" && event.button !== 0) return;
           event.preventDefault();
+          window.getSelection()?.removeAllRanges();
           event.currentTarget.setPointerCapture(event.pointerId);
           drag.current = { id, label, x0: event.clientX, y0: event.clientY, moved: false };
         }}
@@ -73,6 +76,7 @@ export function PlantingDragSurface({
             onDragStart(current.id);
           }
           showGhost(event.clientX, event.clientY, current.label);
+          onMove?.({ x: event.clientX, y: event.clientY });
         }}
         onPointerUp={(event) => {
           const current = drag.current;

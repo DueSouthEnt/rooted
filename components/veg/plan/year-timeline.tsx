@@ -16,8 +16,8 @@ import { Button } from "@/components/veg/ui/button";
 import { diffDays, formatMedium, monthName, parseISODate } from "@/lib/veg/dates";
 import type { FrostContext } from "@/lib/veg/queries";
 import { type BedOccupancy, type BedSlot } from "@/lib/veg/planting-form";
-import type { BlockView, CropView, PlantingView, TaskView } from "@/lib/veg/views";
-import { cn } from "@/lib/veg/utils";
+import type { BlockView, CropView, PlantingBedView, PlantingView, TaskView } from "@/lib/veg/views";
+import { clearTextSelection, createYearDrag, endYearDrag, holdText, moveYearDrag, type BedFit, type YearDrag } from "@/lib/year-drag";
 
 type Grouping = "crop" | "bed";
 
@@ -81,13 +81,24 @@ export function YearTimeline({
   const [cropFilter, setCropFilter] = useState("All");
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [ghost, setGhost] = useState<{ x: number; y: number; label: string } | null>(null);
-  const [overList, setOverList] = useState(false);
   const [pickerId, setPickerId] = useState<string | null>(placeId);
   const [message, setMessage] = useState<string | null>(null);
   const [notices, setNotices] = useState<AdviceNotice[]>([]);
-  const [fits, setFits] = useState<Record<string, "free" | "busy" | "short">>({});
   const dragId = useRef<string | null>(null);
+  const dragPaint = useRef<YearDrag | null>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLElement>(null);
+  const ghostRef = useRef<HTMLDivElement>(null);
+  const [rows, setRows] = useState(plantings);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const stamp = plantings.map((item) => `${item.id}:${item.beds.map((bed) => bed.id).join(".")}:${item.fieldPlantingDate}`).join("|");
+  const stampRef = useRef(stamp);
+  if (stampRef.current !== stamp) {
+    stampRef.current = stamp;
+    setRows(plantings);
+  }
   const days = yearLength(season);
   const months = Array.from({ length: 12 }, (_, index) => {
     const start = `${season}-${String(index + 1).padStart(2, "0")}-01`;
@@ -104,8 +115,8 @@ export function YearTimeline({
     return marks;
   }, [days, season]);
 
-  const cropNames = ["All", ...Array.from(new Set(plantings.map((planting) => ukCropName(planting.cropName)))).sort()];
-  const shown = plantings.filter((planting) => cropFilter === "All" || ukCropName(planting.cropName) === cropFilter);
+  const cropNames = ["All", ...Array.from(new Set(rows.map((planting) => ukCropName(planting.cropName)))).sort()];
+  const shown = rows.filter((planting) => cropFilter === "All" || ukCropName(planting.cropName) === cropFilter);
   const slots: Array<BedSlot & { lengthM: number }> = blocks.flatMap((block) =>
     block.beds.map((bed) => ({
       id: bed.id,
@@ -119,7 +130,7 @@ export function YearTimeline({
   const knownBeds = new Set(slots.map((bed) => bed.id));
   const placed = shown.filter((planting) => planting.beds.some((bed) => knownBeds.has(bed.id)));
   const unassigned = shown.filter((planting) => !planting.beds.some((bed) => knownBeds.has(bed.id)));
-  const occupancy: BedOccupancy[] = plantings.flatMap((planting) =>
+  const occupancy: BedOccupancy[] = rows.flatMap((planting) =>
     planting.beds.map((bed) => ({
       plantingId: planting.id,
       plantingLabel: `${ukCropName(planting.cropName)} · ${planting.cultivar}`,
@@ -146,15 +157,29 @@ export function YearTimeline({
     return "free";
   }
 
-  function paint(plantingId: string | null) {
-    const planting = plantings.find((item) => item.id === plantingId);
-    if (!planting) {
-      setFits({});
-      return;
-    }
-    const next: Record<string, "free" | "busy" | "short"> = {};
-    for (const bed of slots) next[bed.id] = rowFit(planting, bed.id);
-    setFits(next);
+  function fitsFor(plantingId: string): Map<string, BedFit> {
+    const planting = rowsRef.current.find((item) => item.id === plantingId);
+    const fits = new Map<string, BedFit>();
+    if (!planting) return fits;
+    for (const bed of slots) fits.set(bed.id, rowFit(planting, bed.id));
+    return fits;
+  }
+
+  function beginDrag(plantingId: string) {
+    dragId.current = plantingId;
+    endYearDrag(dragPaint.current, gridRef.current);
+    dragPaint.current = createYearDrag(fitsFor(plantingId));
+    holdText(shellRef.current, true);
+    clearTextSelection();
+  }
+
+  function finishDrag() {
+    endYearDrag(dragPaint.current, gridRef.current);
+    dragPaint.current = null;
+    dragId.current = null;
+    holdText(shellRef.current, false);
+    listRef.current?.setAttribute("data-drop-hot", "false");
+    if (ghostRef.current) ghostRef.current.hidden = true;
   }
 
   function asAdvice(planting: PlantingView, bedIds: string[]): AdvicePlanting {
@@ -171,7 +196,7 @@ export function YearTimeline({
   }
 
   function noticesFor(plantingId: string, bedIds: string[]): AdviceNotice[] {
-    const planting = plantings.find((item) => item.id === plantingId);
+    const planting = rowsRef.current.find((item) => item.id === plantingId);
     if (!planting || bedIds.length === 0) return [];
     return adviceForPlacement({
       planting: asAdvice(planting, bedIds),
@@ -205,26 +230,47 @@ export function YearTimeline({
     }
   }
 
+  function bedOnPlan(bedId: string): PlantingBedView | null {
+    for (const block of blocks) {
+      const bed = block.beds.find((item) => item.id === bedId);
+      if (!bed) continue;
+      return {
+        id: bed.id,
+        label: bed.label,
+        blockId: block.id,
+        blockName: block.name,
+        position: bed.position,
+        length: bed.length,
+        width: bed.width,
+        unit: block.unit,
+      };
+    }
+    return null;
+  }
+
   async function dropOn(plantingId: string, bedId: string) {
-    paint(null);
-    dragId.current = null;
-    const planting = plantings.find((item) => item.id === plantingId);
-    const bed = slots.find((item) => item.id === bedId);
-    if (planting && bed) {
-      const fit = rowFit(planting, bedId);
-      if (fit === "busy") {
-        setMessage(`${bed.label} is already in use on these dates.`);
-        setNotices([]);
-        return;
-      }
-      if (fit === "short") {
-        setMessage(lengthClashMessage(planting.bedLengthM ?? 0, bed.lengthM, bed.label));
-        setNotices([]);
-        return;
-      }
+    const planting = rowsRef.current.find((item) => item.id === plantingId);
+    const slot = slots.find((item) => item.id === bedId);
+    const fit = dragPaint.current?.fits.get(bedId) ?? (planting ? rowFit(planting, bedId) : "busy");
+    finishDrag();
+    if (planting && slot && fit === "busy") {
+      setMessage(`${slot.label} is already in use on these dates.`);
+      setNotices([]);
+      return;
+    }
+    if (planting && slot && fit === "short") {
+      setMessage(lengthClashMessage(planting.bedLengthM ?? 0, slot.lengthM, slot.label));
+      setNotices([]);
+      return;
+    }
+    const nextBed = bedOnPlan(bedId);
+    const previous = rowsRef.current;
+    if (nextBed) {
+      setRows((current) => current.map((item) => (item.id === plantingId ? { ...item, beds: [nextBed] } : item)));
     }
     const result = await assignPlantingBedsAction(plantingId, bedId);
     if (!result.ok) {
+      setRows(previous);
       setMessage(result.error);
       setNotices([]);
       return;
@@ -238,42 +284,55 @@ export function YearTimeline({
   useEffect(() => {
     const plantingId = sessionStorage.getItem("sprout-advice");
     if (!plantingId) return;
-    const planting = plantings.find((item) => item.id === plantingId);
+    const planting = rows.find((item) => item.id === plantingId);
     if (!planting || planting.beds.length === 0) return;
     setNotices(noticesFor(plantingId, planting.beds.map((bed) => bed.id)));
-  }, [plantings]);
+  }, [rows]);
 
   async function unassign(plantingId: string) {
-    paint(null);
+    finishDrag();
+    const previous = rowsRef.current;
+    setRows((current) => current.map((item) => (item.id === plantingId ? { ...item, beds: [] } : item)));
     const result = await clearPlantingBedsAction(plantingId);
-    if (!result.ok) setMessage(result.error);
-    else {
+    if (!result.ok) {
+      setRows(previous);
+      setMessage(result.error);
+    } else {
       setMessage(null);
       router.refresh();
     }
   }
 
   function dragMove(planting: PlantingView, x: number, y: number) {
-    setGhost({ x, y, label: plantingTitle(planting.cropName, planting.cultivar) });
-    const hit = document.elementFromPoint(x, y)?.closest("[data-testid=unassigned-list]");
-    setOverList(Boolean(hit));
+    const ghost = ghostRef.current;
+    if (ghost) {
+      ghost.hidden = false;
+      ghost.style.left = `${x}px`;
+      ghost.style.top = `${y}px`;
+      ghost.textContent = plantingTitle(planting.cropName, planting.cultivar);
+    }
+    const drag = dragPaint.current;
+    if (!drag) return;
+    moveYearDrag(drag, { x, y }, gridRef.current, () => {
+      const at = drag.point;
+      const over = Boolean(at && !drag.hover && document.elementFromPoint(at.x, at.y)?.closest("[data-testid=unassigned-list]"));
+      listRef.current?.setAttribute("data-drop-hot", over ? "true" : "false");
+    });
   }
 
   function dragDrop(plantingId: string, x: number, y: number) {
-    setGhost(null);
-    setOverList(false);
     const hit = document.elementFromPoint(x, y);
     const bed = hit?.closest<HTMLElement>("[data-bed-id]");
     const list = hit?.closest("[data-testid=unassigned-list]");
     if (bed?.dataset.bedId) void dropOn(plantingId, bed.dataset.bedId);
     else if (list) void unassign(plantingId);
-    else paint(null);
+    else finishDrag();
   }
 
-  const editing = plantings.find((item) => item.id === editingId) ?? null;
+  const editing = rows.find((item) => item.id === editingId) ?? null;
 
   return (
-    <div className="grid gap-4">
+    <div ref={shellRef} className="grid gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-[11px] font-medium tracking-[0.16em] text-muted-foreground uppercase">Year plan</p>
@@ -308,9 +367,10 @@ export function YearTimeline({
       <AdviceList notices={notices} />
       <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
         <aside
-          className={cn("rounded-xl border bg-card p-3 transition-colors", overList && "bg-primary/10 ring-2 ring-primary")}
+          ref={listRef}
+          className="rounded-xl border bg-card p-3"
           data-testid="unassigned-list"
-          data-drop-hot={overList ? "true" : "false"}
+          data-drop-hot="false"
         >
           <p className="font-display text-lg leading-none">Not on a bed yet</p>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">Click a planting to change it. Drag it onto a free bed. A bed stays busy from the field date until the last harvest.</p>
@@ -323,15 +383,18 @@ export function YearTimeline({
                   detail={`${plantingTitle(planting.cropName, planting.cultivar)} · ${formatMedium(planting.fieldPlantingDate)} · ${planting.bedsNeeded} bed${planting.bedsNeeded === 1 ? "" : "s"}`}
                   testId={`unassigned-${planting.id}`}
                   onDragStart={(id) => {
-                    dragId.current = id;
                     if (grouping !== "bed") setGrouping("bed");
-                    paint(id);
+                    beginDrag(id);
                   }}
-                  onDragEnd={() => paint(null)}
+                  onMove={(point) => {
+                    const planting = rowsRef.current.find((item) => item.id === dragId.current);
+                    if (planting) dragMove(planting, point.x, point.y);
+                  }}
+                  onDragEnd={() => finishDrag()}
                   onDrop={(id, point) => {
                     const hit = document.elementFromPoint(point.x, point.y)?.closest<HTMLElement>("[data-bed-id]");
                     if (hit?.dataset.bedId) void dropOn(id, hit.dataset.bedId);
-                    else paint(null);
+                    else finishDrag();
                   }}
                   onActivate={(id) => setEditingId(id)}
                   onPlace={(id) => {
@@ -348,7 +411,7 @@ export function YearTimeline({
             ) : null}
           </ul>
         </aside>
-        <div className="overflow-x-auto rounded-xl border bg-card">
+        <div ref={gridRef} className="overflow-x-auto rounded-xl border bg-card">
           <div className="min-w-[880px]">
             <div className="grid grid-cols-[180px_minmax(0,1fr)] border-b">
               <div className="px-3 py-2 text-xs text-muted-foreground"> </div>
@@ -379,32 +442,27 @@ export function YearTimeline({
                   season={season}
                   warningFor={warningFor}
                   onEdit={setEditingId}
-                  onDragStart={(id) => {
-                    dragId.current = id;
-                    paint(id);
-                  }}
+                  onDragStart={beginDrag}
                   onDragMove={dragMove}
                   onDrop={dragDrop}
                   onShift={(id, delta) => void shiftBy(id, delta)}
+                  onDragEnd={finishDrag}
                 />
               ) : null}
               {grouping === "bed" ? (
                 <BedRows
                   blocks={blocks}
-                  fits={fits}
                   plantings={placed}
                   season={season}
                   spans={spans}
                   rotationYears={rotationYears}
                   warningFor={warningFor}
                   onEdit={setEditingId}
-                  onDragStart={(id) => {
-                    dragId.current = id;
-                    paint(id);
-                  }}
+                  onDragStart={beginDrag}
                   onDragMove={dragMove}
                   onDrop={dragDrop}
                   onShift={(id, delta) => void shiftBy(id, delta)}
+                  onDragEnd={finishDrag}
                 />
               ) : null}
             </div>
@@ -412,7 +470,7 @@ export function YearTimeline({
         </div>
       </div>
       <PutOnBedDialog
-        planting={plantings.find((item) => item.id === pickerId) ?? null}
+        planting={rows.find((item) => item.id === pickerId) ?? null}
         beds={slots}
         occupancy={occupancy}
         noteFor={(bedId) => (pickerId ? (noticesFor(pickerId, [bedId])[0]?.message ?? null) : null)}
@@ -424,11 +482,7 @@ export function YearTimeline({
           if (!open) setPickerId(null);
         }}
       />
-      {ghost ? (
-        <div className="planting-ghost" style={{ left: ghost.x, top: ghost.y }} data-testid="gantt-ghost">
-          {ghost.label}
-        </div>
-      ) : null}
+      <div ref={ghostRef} hidden className="planting-ghost" data-testid="gantt-ghost" />
       <AddPlantingDialog
         key={editing?.id ?? (adding ? "new" : "closed")}
         open={adding || Boolean(editing)}
@@ -464,6 +518,7 @@ function Bar({
   onDragMove,
   onDrop,
   onShift,
+  onDragEnd,
 }: {
   planting: PlantingView;
   season: number;
@@ -473,6 +528,7 @@ function Bar({
   onDragMove: (planting: PlantingView, x: number, y: number) => void;
   onDrop: (id: string, x: number, y: number) => void;
   onShift: (id: string, days: number) => void;
+  onDragEnd: () => void;
 }) {
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const slide = useRef<HTMLDivElement>(null);
@@ -490,10 +546,12 @@ function Bar({
       data-field={planting.fieldPlantingDate}
       data-harvest-start={planting.firstHarvestDate}
       data-harvest-end={planting.lastHarvestDate}
-      className="relative z-20 h-7 w-full cursor-grab touch-none active:cursor-grabbing"
+      className="relative z-20 h-7 w-full cursor-grab touch-none select-none active:cursor-grabbing"
       title={`${plantingTitle(planting.cropName, planting.cultivar)}. ${planting.nurseryStartDate ? `Sown in the nursery ${formatMedium(planting.nurseryStartDate)}. Transplant ${formatMedium(planting.fieldPlantingDate)}.` : `Sown in the field ${formatMedium(planting.fieldPlantingDate)}.`} Harvest ${formatMedium(planting.firstHarvestDate)}–${formatMedium(planting.lastHarvestDate)}. Click to edit, or drag onto a bed or back to the list.`}
       onPointerDown={(event) => {
         if (event.pointerType === "mouse" && event.button !== 0) return;
+        event.preventDefault();
+        clearTextSelection();
         event.currentTarget.setPointerCapture(event.pointerId);
         drag.current = { x: event.clientX, y: event.clientY, moved: false };
       }}
@@ -521,6 +579,7 @@ function Bar({
           onEdit(planting.id);
           return;
         }
+        onDragEnd();
         const under = document.elementFromPoint(event.clientX, event.clientY);
         const hit = under?.closest<HTMLElement>("[data-bed-id]");
         const list = under?.closest("[data-testid=unassigned-list]");
@@ -539,7 +598,10 @@ function Bar({
       onPointerCancel={() => {
         const moved = drag.current?.moved;
         drag.current = null;
-        if (moved) onDrop(planting.id, -1, -1);
+        if (moved) {
+          onDragEnd();
+          onDrop(planting.id, -1, -1);
+        }
       }}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") {
@@ -585,6 +647,7 @@ function CropRows({
   onDragMove,
   onDrop,
   onShift,
+  onDragEnd,
 }: {
   plantings: PlantingView[];
   season: number;
@@ -594,6 +657,7 @@ function CropRows({
   onDragMove: (planting: PlantingView, x: number, y: number) => void;
   onDrop: (id: string, x: number, y: number) => void;
   onShift: (id: string, days: number) => void;
+  onDragEnd: () => void;
 }) {
   const groups = new Map<string, PlantingView[]>();
   for (const planting of plantings) {
@@ -618,7 +682,7 @@ function CropRows({
                   {planting.beds.map((bed) => bed.label).join(", ") || "No bed"}
                 </span>
               </button>
-              <Bar planting={planting} season={season} warning={warningFor(planting)} onEdit={onEdit} onDragStart={onDragStart} onDragMove={onDragMove} onDrop={onDrop} onShift={onShift} />
+              <Bar planting={planting} season={season} warning={warningFor(planting)} onEdit={onEdit} onDragStart={onDragStart} onDragMove={onDragMove} onDrop={onDrop} onShift={onShift} onDragEnd={onDragEnd} />
             </div>
           ))}
         </div>
@@ -667,7 +731,6 @@ function BedHistory({ bedId, season, spans, years }: { bedId: string; season: nu
 
 function BedRows({
   blocks,
-  fits,
   plantings,
   season,
   spans,
@@ -678,9 +741,9 @@ function BedRows({
   onDragMove,
   onDrop,
   onShift,
+  onDragEnd,
 }: {
   blocks: BlockView[];
-  fits: Record<string, "free" | "busy" | "short">;
   plantings: PlantingView[];
   season: number;
   spans: AdvicePlanting[];
@@ -691,6 +754,7 @@ function BedRows({
   onDragMove: (planting: PlantingView, x: number, y: number) => void;
   onDrop: (id: string, x: number, y: number) => void;
   onShift: (id: string, days: number) => void;
+  onDragEnd: () => void;
 }) {
   return (
     <div data-testid="bed-view">
@@ -708,15 +772,9 @@ function BedRows({
                 key={bed.id}
                 data-bed-id={bed.id}
                 data-testid={`bed-row-${bed.id}`}
-                data-fit={fits[bed.id] ?? undefined}
-                className={cn(
-                  "grid grid-cols-[180px_minmax(0,1fr)] border-t",
-                  fits[bed.id] === "free" && "bed-free",
-                  fits[bed.id] === "busy" && "bed-busy",
-                  fits[bed.id] === "short" && "bed-short",
-                )}
+                className="bed-row grid grid-cols-[180px_minmax(0,1fr)] border-t"
               >
-                <div className="px-3 py-2 text-sm">
+                <div className="bed-label px-3 py-2 text-sm select-none">
                   <span className="block">{bed.label}{bed.sharedBedId ? " · Shared" : ""}</span>
                   <ul className="mt-0.5 grid gap-0.5 text-xs text-muted-foreground" data-testid={`bed-crops-${bed.id}`}>
                     {rows.length === 0 ? <li>Empty</li> : null}
@@ -728,7 +786,7 @@ function BedRows({
                 </div>
                 <div className="relative min-h-9">
                   {rows.map((planting) => (
-                    <Bar key={planting.id} planting={planting} season={season} warning={warningFor(planting)} onEdit={onEdit} onDragStart={onDragStart} onDragMove={onDragMove} onDrop={onDrop} onShift={onShift} />
+                    <Bar key={planting.id} planting={planting} season={season} warning={warningFor(planting)} onEdit={onEdit} onDragStart={onDragStart} onDragMove={onDragMove} onDrop={onDrop} onShift={onShift} onDragEnd={onDragEnd} />
                   ))}
                 </div>
               </div>
