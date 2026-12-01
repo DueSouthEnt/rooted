@@ -26,7 +26,7 @@ export function CropCompanions({
     const key = name.toLowerCase();
     return crop === key || other === key || (rule.otherName === "*" && (crop.includes("fennel") ? key.includes("fennel") : crop === key));
   });
-  const [chosen, setChosen] = useState(family ?? "Leafy/other");
+  const [chosen, setChosen] = useState(family && (ROTATION_FAMILIES as readonly string[]).includes(family) ? family : "Other or perennial");
   const [other, setOther] = useState("");
   const [kind, setKind] = useState<"good" | "bad">("good");
   const [reason, setReason] = useState("");

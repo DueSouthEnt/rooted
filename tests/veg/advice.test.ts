@@ -51,7 +51,7 @@ describe("bed advice", () => {
     expect(notices.some((notice) => notice.tone === "good" && notice.message.includes("carrot fly"))).toBe(true);
   });
 
-  it("warns about a previous season and only notes the same season", () => {
+  it("stays quiet when the same crop carries on, and names an earlier season", () => {
     const notices = adviceForPlacement({
       planting: planting({ id: "now", cropName: "Kale", cultivar: "Winterbor", rotationFamily: "Brassicas", bedIds: ["a"], start: "2027-04-01", end: "2027-08-01", seasonYear: 2027 }),
       bedIds: ["a"],
@@ -63,8 +63,20 @@ describe("bed advice", () => {
         planting({ id: "last", cropName: "Kale", cultivar: "Winterbor", rotationFamily: "Brassicas", seasonYear: 2026, bedIds: ["a"], start: "2026-04-01", end: "2026-08-01" }),
       ],
     });
-    expect(notices.some((notice) => notice.tone === "info" && notice.message.includes("this year"))).toBe(true);
-    expect(notices.some((notice) => notice.tone === "bad" && notice.message.includes("2026"))).toBe(true);
+    expect(notices.some((notice) => notice.message.includes("this year"))).toBe(false);
+    expect(notices.some((notice) => notice.tone === "bad" && notice.message === "3A grew Winterbor kale (Brassicas) in 2026.")).toBe(true);
+  });
+
+  it("notes a different crop from the same family in the same year", () => {
+    const notices = adviceForPlacement({
+      planting: planting({ id: "now", cropName: "Cabbage", cultivar: "January King", rotationFamily: "Brassicas", bedIds: ["a"], start: "2026-06-01", end: "2026-08-01" }),
+      bedIds: ["a"],
+      beds,
+      rules,
+      rotationYears: 3,
+      others: [planting({ id: "earlier", cropName: "Kale", cultivar: "Winterbor", rotationFamily: "Brassicas", bedIds: ["a"], start: "2026-01-01", end: "2026-03-01" })],
+    });
+    expect(notices.some((notice) => notice.tone === "info" && notice.message.includes("already has Winterbor kale (Brassicas) this year"))).toBe(true);
   });
 
   it("ignores a neighbour when the dates do not overlap", () => {

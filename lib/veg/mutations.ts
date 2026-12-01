@@ -12,7 +12,7 @@ import {
   toMetres,
   type LatLng,
 } from "@/lib/veg/bed-layout";
-import { addDaysISO, parseISODate } from "@/lib/veg/dates";
+import { addDaysISO, asCalendarDate, parseISODate } from "@/lib/veg/dates";
 import { TASK_TYPE_CHOICES } from "@/lib/veg/labels";
 import { repeatDates, slugTaskType } from "@/lib/veg/repeat";
 import { gardenerBedName } from "@/lib/veg/bed-name";
@@ -873,11 +873,13 @@ export function saveMapBlock(input: {
 }): ActionResult<{ id: string; warnings: string[] }> {
   if (!input.name.trim()) return { ok: false, error: "Name the block." };
   if (input.bedWidth <= 0 || input.bedLength <= 0) return { ok: false, error: "Bed length and width need to be greater than zero." };
+  const bedLengthM = toMetres(input.bedLength, input.unit);
+  const spanLengthM = Math.min(input.spanLengthM, bedLengthM);
   const spanWidthM = input.bedCount && input.bedCount > 0
     ? spanWidthForCount(input.bedCount, input.bedWidth, input.pathWidth, input.unit)
     : input.spanWidthM;
   const layout = layoutBeds({
-    spanLengthM: input.spanLengthM,
+    spanLengthM,
     spanWidthM,
     bedLength: input.bedLength,
     bedWidth: input.bedWidth,
@@ -902,7 +904,7 @@ export function saveMapBlock(input: {
     }
   }
   const center = { latitude: input.centerLat, longitude: input.centerLng };
-  const ring = rectangleRing(center, input.spanLengthM, spanWidthM, input.rotationDeg);
+  const ring = rectangleRing(center, spanLengthM, spanWidthM, input.rotationDeg);
   const warnings: string[] = [];
   if (layout.clipped) {
     warnings.push(`The patch is shorter than ${input.bedLength} ${input.unit}. Beds were clipped to ${fromMetres(layout.bedLengthM, input.unit).toFixed(1)} ${input.unit}.`);
@@ -911,7 +913,7 @@ export function saveMapBlock(input: {
     const area = db.select().from(farmAreas).where(eq(farmAreas.id, input.farmAreaId)).get();
     if (area) {
       const outline = (JSON.parse(area.outlineJson) as [number, number][]).map(([longitude, latitude]) => ({ latitude, longitude }));
-      if (blockOutsideOutline(ring, outline)) warnings.push("This block sits outside the farm outline.");
+      if (blockOutsideOutline(ring, outline)) return { ok: false, error: "That stays inside the farm outline." };
     }
   }
   const others = db.select().from(blocks).all().filter((block) => block.id !== id && block.centerLat != null && block.centerLng != null && block.spanLengthM && block.spanWidthM);
@@ -939,7 +941,7 @@ export function saveMapBlock(input: {
       centerLat: input.centerLat,
       centerLng: input.centerLng,
       rotationDeg: input.rotationDeg,
-      spanLengthM: input.spanLengthM,
+      spanLengthM,
       spanWidthM,
       updatedAt: stamp,
     };
@@ -1099,7 +1101,7 @@ function bedSlots(db: ReturnType<typeof getDb>): BedSlot[] {
     const blockName = block?.name ?? "Block";
     return {
       id: bed.id,
-      label: gardenerBedName(blockName, bed.position),
+      label: bed.label || gardenerBedName(blockName, bed.position),
       blockId: bed.blockId,
       blockName,
       position: bed.position,
@@ -1149,9 +1151,17 @@ export function saveQuickPlanting(input: {
   notes: string;
   customTasks: { title: string; dueDate: string; taskType?: string; repeatEveryDays?: number | null; repeatUntil?: string | null }[];
   id?: string;
+  successionGroupId?: string | null;
+  successionIndex?: number | null;
+  successionCount?: number | null;
 }): ActionResult<{ id: string }> {
-  if (!parseISODate(input.fieldDate)) return { ok: false, error: "Choose a real sowing or transplant date." };
-  if (input.method === "transplanted" && !parseISODate(input.nurserySowDate)) {
+  const fieldDate = asCalendarDate(input.fieldDate);
+  const nurserySowDate = asCalendarDate(input.nurserySowDate);
+  const manualFieldDate = asCalendarDate(input.manualFieldDate);
+  const manualFirstHarvest = asCalendarDate(input.manualFirstHarvest);
+  const manualLastHarvest = asCalendarDate(input.manualLastHarvest);
+  if (!fieldDate) return { ok: false, error: "Choose a real sowing or transplant date." };
+  if (input.method === "transplanted" && !nurserySowDate) {
     return { ok: false, error: "Choose the nursery sowing date." };
   }
   const db = getDb();
@@ -1159,7 +1169,14 @@ export function saveQuickPlanting(input: {
   if (!crop) return { ok: false, error: "Choose a variety." };
   let dates;
   try {
-    dates = composePlantingDates(input);
+    dates = composePlantingDates({
+      ...input,
+      fieldDate,
+      nurserySowDate: nurserySowDate ?? fieldDate,
+      manualFieldDate,
+      manualFirstHarvest,
+      manualLastHarvest,
+    });
   } catch {
     return { ok: false, error: "Those dates do not work out. Check the numbers." };
   }
@@ -1224,7 +1241,17 @@ export function saveQuickPlanting(input: {
         if (task.taskKey) tx.delete(tasks).where(eq(tasks.id, task.id)).run();
       }
     } else {
-      tx.insert(plantings).values({ ...values, id, bedFeet, createdAt: now }).run();
+      tx.insert(plantings)
+        .values({
+          ...values,
+          id,
+          bedFeet,
+          createdAt: now,
+          successionGroupId: input.successionGroupId ?? null,
+          successionIndex: input.successionIndex ?? null,
+          successionCount: input.successionCount ?? null,
+        })
+        .run();
     }
     const drafts = basicPlantingTasks({
       cropName: crop.name,

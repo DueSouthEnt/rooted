@@ -12,7 +12,7 @@ import { followFlowerOutline, sharedRoomForFlower } from "@/lib/shared-beds";
 import { successionWindows } from "@/lib/succession";
 import { isPlantingMethod, shiftDates, tasksForPlanting, type PlantingDates, type PlantingMethod } from "@/lib/schedule";
 import type { BedRectangle, FarmBoundary, LngLat } from "@/lib/geo";
-import { destination, isBedRectangle, isFarmBoundary, toCentimetres } from "@/lib/geo";
+import { OUTLINE_MESSAGE, destination, isBedRectangle, isFarmBoundary, rectangleRing, ringOutsideOutline, shiftLngLat, toCentimetres } from "@/lib/geo";
 import { loadFarm, loadPlantings, loadProfile, requireUser, type FarmRecord, type PlantingRecord } from "@/lib/records";
 import { farmToSite } from "@/lib/records";
 import { notifyNewSignup } from "@/lib/notify";
@@ -242,7 +242,12 @@ export async function updateUnits(formData: FormData) {
   const { supabase, user } = await requireUser();
   const units = formData.get("units") === "imperial" ? "imperial" : "metric";
   await supabase.from("profiles").update({ units }).eq("id", user.id);
-  revalidatePath("/flowers");
+  const { data: farms } = await supabase.from("farms").select("id").eq("user_id", user.id).order("created_at").limit(1);
+  const farmId = farms?.[0]?.id;
+  if (farmId) {
+    await supabase.from("veg_farm_settings").upsert({ farm_id: farmId, display_unit: units === "imperial" ? "ft" : "m" }, { onConflict: "farm_id" });
+  }
+  revalidatePath("/", "layout");
 }
 
 async function refreshTasks(farmId: string) {
@@ -370,12 +375,20 @@ export async function saveFarmBoundary(farmId: string, boundary: FarmBoundary | 
   return { ok: true };
 }
 
+async function outlineOf(farmId: string, supabase: Awaited<ReturnType<typeof createClient>>) {
+  const { data } = await supabase.from("farms").select("boundary").eq("id", farmId).maybeSingle();
+  const boundary = data?.boundary as FarmBoundary | null | undefined;
+  return boundary && isFarmBoundary(boundary) ? boundary.coordinates[0] : [];
+}
+
 export async function saveMappedBed(
   farmId: string,
   input: { name: string; bedKind: string; geometry: BedRectangle },
 ) {
   const { supabase } = await requireUser();
   if (!isBedRectangle(input.geometry)) return { error: "That shape isn't a bed yet." };
+  const outline = await outlineOf(farmId, supabase);
+  if (ringOutsideOutline(rectangleRing(input.geometry), outline)) return { error: OUTLINE_MESSAGE };
   const { lengthCm, widthCm } = toCentimetres(input.geometry);
   if (lengthCm < 40 || widthCm < 40 || lengthCm > 200000 || widthCm > 200000) {
     return { error: "Beds on the map need to be at least 40 cm on each side, and no longer than 2 km." };
@@ -409,6 +422,8 @@ export async function updateMappedBed(
 ) {
   const { supabase } = await requireUser();
   if (!isBedRectangle(geometry)) return { error: "That shape isn't a bed." };
+  const outline = await outlineOf(farmId, supabase);
+  if (ringOutsideOutline(rectangleRing(geometry), outline)) return { error: OUTLINE_MESSAGE };
   const { lengthCm, widthCm } = toCentimetres(geometry);
   const { error } = await supabase
     .from("beds")
@@ -472,6 +487,8 @@ export async function saveBedBlock(
     alongSign: input.alongSign,
     acrossSign: input.acrossSign,
   });
+  const outline = await outlineOf(farmId, supabase);
+  if (draft.beds.some((bed) => ringOutsideOutline(rectangleRing(bed), outline))) return { error: OUTLINE_MESSAGE };
   const { data: block, error } = await supabase
     .from("bed_blocks")
     .insert({
@@ -511,6 +528,23 @@ export async function saveBedBlock(
   return { id: block.id as string };
 }
 
+export async function moveBedBlock(farmId: string, blockId: string, eastM: number, northM: number) {
+  const { supabase } = await requireUser();
+  const { data: existing } = await supabase.from("bed_blocks").select("origin").eq("id", blockId).eq("farm_id", farmId).maybeSingle();
+  if (!existing) return { error: "That block has gone missing." };
+  const { data: rows } = await supabase.from("beds").select("id, geometry").eq("block_id", blockId);
+  const outline = await outlineOf(farmId, supabase);
+  const next = (rows ?? []).flatMap((bed) => {
+    if (!isBedRectangle(bed.geometry)) return [];
+    return [{ id: bed.id as string, geometry: { ...bed.geometry, center: shiftLngLat(bed.geometry.center, eastM, northM) } }];
+  });
+  if (next.some((bed) => ringOutsideOutline(rectangleRing(bed.geometry), outline))) return { error: OUTLINE_MESSAGE };
+  await supabase.from("bed_blocks").update({ origin: shiftLngLat(existing.origin as LngLat, eastM, northM) }).eq("id", blockId);
+  for (const bed of next) await supabase.from("beds").update({ geometry: bed.geometry }).eq("id", bed.id);
+  revalidatePath(`/flowers/farms/${farmId}/map`);
+  return { ok: true as const };
+}
+
 export async function updateBedBlock(
   farmId: string,
   blockId: string,
@@ -545,6 +579,8 @@ export async function updateBedBlock(
     alongSign: existing.along_sign,
     acrossSign: existing.across_sign,
   });
+  const outline = await outlineOf(farmId, supabase);
+  if (draft.beds.some((bed) => ringOutsideOutline(rectangleRing(bed), outline))) return { error: OUTLINE_MESSAGE };
   const { data: currentBeds } = await supabase
     .from("beds")
     .select("id, block_index")
@@ -1128,6 +1164,19 @@ export async function deleteSuccessionGroup(farmId: string, groupId: string) {
   await refreshTasks(farmId);
   revalidateFarm(farmId);
   return { ok: true as const, ids: members.map((item) => item.id) };
+}
+
+export async function clearMyPlantingsAction(): Promise<{ ok: true; removed: number } | { ok: false; error: string }> {
+  const { supabase, user } = await requireUser();
+  const { data: farms, error } = await supabase.from("farms").select("id").eq("user_id", user.id);
+  if (error) return { ok: false, error: "Could not find your garden." };
+  const ids = (farms ?? []).map((farm) => farm.id as string);
+  if (ids.length === 0) return { ok: true, removed: 0 };
+  const flowers = await supabase.from("plantings").delete().in("farm_id", ids).select("id");
+  const veg = await supabase.from("veg_plantings").delete().in("farm_id", ids).select("id");
+  if (flowers.error || veg.error) return { ok: false, error: flowers.error?.message || veg.error?.message || "Could not clear the plantings." };
+  revalidatePath("/", "layout");
+  return { ok: true, removed: (flowers.data?.length ?? 0) + (veg.data?.length ?? 0) };
 }
 
 export async function listFarms() {

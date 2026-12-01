@@ -3,6 +3,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Carrot, Flower2 } from "lucide-react";
+import { pickDate } from "@/components/date-field";
 import { addSharedFlowerAction, addSharedVegAction, createSharedBedAction, linkBedsAction } from "@/lib/shared-actions";
 import type { SharedBedView, LinkChoice } from "@/lib/shared-beds";
 
@@ -146,10 +147,10 @@ export function SharedBedBoard({
                 </Field>
                 <div className="grid grid-cols-3 gap-2">
                   <Field label="In the ground">
-                    <input name="fieldDate" type="date" required className={inputClass} defaultValue="2026-04-01" />
+                    <input name="fieldDate" type="date" required className={inputClass} defaultValue="2026-04-01" onChange={(event) => pickDate(event)} />
                   </Field>
                   <Field label="Last cut">
-                    <input name="bloomEnd" type="date" required className={inputClass} defaultValue="2026-07-15" />
+                    <input name="bloomEnd" type="date" required className={inputClass} defaultValue="2026-07-15" onChange={(event) => pickDate(event)} />
                   </Field>
                   <Field label="Length (m)">
                     <input name="lengthM" type="number" min="0.3" step="0.1" required className={inputClass} defaultValue={Math.min(2, bed.lengthM)} />
@@ -182,10 +183,10 @@ export function SharedBedBoard({
                 </Field>
                 <div className="grid grid-cols-3 gap-2">
                   <Field label="Sow or plant">
-                    <input name="fieldDate" type="date" required className={inputClass} defaultValue="2026-05-01" />
+                    <input name="fieldDate" type="date" required className={inputClass} defaultValue="2026-05-01" onChange={(event) => pickDate(event)} />
                   </Field>
                   <Field label="Last harvest">
-                    <input name="lastHarvest" type="date" required className={inputClass} defaultValue="2026-07-31" />
+                    <input name="lastHarvest" type="date" required className={inputClass} defaultValue="2026-07-31" onChange={(event) => pickDate(event)} />
                   </Field>
                   <Field label="Length (m)">
                     <input name="lengthM" type="number" min="0.3" step="0.1" required className={inputClass} defaultValue={Math.min(2, bed.lengthM)} />

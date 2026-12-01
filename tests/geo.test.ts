@@ -9,6 +9,7 @@ import {
   rectangleFromCorners,
   rectangleRing,
   ringAreaM2,
+  ringOutsideOutline,
   toCentimetres,
   withRotation,
 } from "@/lib/geo";
@@ -63,5 +64,19 @@ describe("satellite geometry", () => {
     expect(pointInRing([-3.1, 55.955], ring)).toBe(false);
     expect(ringAreaM2(ring)).toBeGreaterThan(1_000_000);
     expect(formatSquareMetres(12.34)).toBe("12.3 m²");
+    const inside: [number, number][] = [
+      [-3.195, 55.952],
+      [-3.185, 55.952],
+      [-3.185, 55.958],
+      [-3.195, 55.958],
+    ];
+    const spilling: [number, number][] = [
+      [-3.195, 55.952],
+      [-3.15, 55.952],
+      [-3.15, 55.958],
+      [-3.195, 55.958],
+    ];
+    expect(ringOutsideOutline(inside, ring)).toBe(false);
+    expect(ringOutsideOutline(spilling, ring)).toBe(true);
   });
 });

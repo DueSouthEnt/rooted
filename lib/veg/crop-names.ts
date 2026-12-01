@@ -49,6 +49,18 @@ export function ukCropName(name: string): string {
   return mapped ?? name;
 }
 
+/** Crop and variety, even after the planting moves onto a bed. A repeated crop word is not shown twice. */
+export function plantingTitle(cropName: string, cultivar: string): string {
+  const crop = ukCropName(cropName).trim();
+  const variety = cultivar.trim();
+  if (!variety) return crop;
+  const cropKey = crop.toLowerCase();
+  const varietyKey = variety.toLowerCase();
+  if (varietyKey === cropKey) return crop;
+  if (varietyKey.startsWith(`${cropKey} `)) return `${crop} · ${variety.slice(crop.length).trim()}`;
+  return `${crop} · ${variety}`;
+}
+
 export function cropSearchBlob(name: string, extra = ""): string {
   const uk = ukCropName(name);
   const aliases = SEARCH_ALIASES[uk] ?? [];

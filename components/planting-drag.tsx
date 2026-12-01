@@ -33,10 +33,11 @@ export function PlantingDragSurface({
     <>
       <div
         data-testid={testId}
-        className="cursor-grab rounded-xl border border-border bg-background px-3 py-2 text-sm active:cursor-grabbing"
+        className="cursor-grab rounded-xl border border-border bg-background px-3 py-2 text-sm select-none active:cursor-grabbing"
         onPointerDown={(event) => {
           if (event.pointerType === "mouse" && event.button !== 0) return;
           event.preventDefault();
+          window.getSelection()?.removeAllRanges();
           event.currentTarget.setPointerCapture(event.pointerId);
           drag.current = { id, label, x0: event.clientX, y0: event.clientY, moved: false };
         }}

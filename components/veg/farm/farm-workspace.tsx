@@ -10,6 +10,7 @@ import {
   saveBedAction,
   saveBlockAction,
 } from "@/app/veg/actions";
+import { sortByBedLabel } from "@/lib/bed-order";
 import { controlClass, Field } from "@/components/veg/field";
 import { PageHeader, Stat } from "@/components/veg/page-header";
 import { Button } from "@/components/veg/ui/button";
@@ -187,7 +188,7 @@ export function FarmWorkspace({
               <div className="mt-4 overflow-x-auto">
                 <div className="flex min-w-max gap-3">
                   <div className="flex flex-col" style={{ gap }}>
-                    {block.beds.map((bed) => (
+                    {sortByBedLabel(block.beds, (bed) => bed.label).map((bed) => (
                       <div
                         key={bed.label}
                         className="flex items-center text-xs font-medium num"
@@ -206,7 +207,7 @@ export function FarmWorkspace({
                     )}
                   >
                     <div className="flex flex-col" style={{ gap }}>
-                      {block.beds.map((bed) => {
+                      {sortByBedLabel(block.beds, (bed) => bed.label).map((bed) => {
                         const active = (occupancy.get(bed.id) ?? []).find(
                           (planting) =>
                             planting.fieldPlantingDate <= today && planting.lastHarvestDate >= today,

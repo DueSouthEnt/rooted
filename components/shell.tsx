@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import { StickyHeader } from "@/components/sticky-header";
 import { BrandMark } from "@/components/brand-mark";
 import { FloralBanner } from "@/components/floral-banner";
 import { SectionSwitch } from "@/components/section-switch";
@@ -30,8 +31,6 @@ export function Shell({
   const farmId = match?.[1] ?? (queried && farms.some((farm) => farm.id === queried) ? queried : farms[0]?.id);
   const farm = farms.find((item) => item.id === farmId);
   const base = farmId ? `/flowers/farms/${farmId}` : null;
-  const wide = /\/(map|timeline|plan|harvest)/.test(pathname);
-
   const groups = [
     {
       title: "Your farm",
@@ -89,8 +88,8 @@ export function Shell({
 
   return (
     <div className="min-h-full" data-testid="flowers-shell">
-      <header className="border-b border-border bg-card/90 backdrop-blur-sm">
-        <div className={`mx-auto flex flex-wrap items-center justify-between gap-3 px-4 py-3 ${wide ? "max-w-[1500px]" : "max-w-6xl"}`}>
+      <StickyHeader>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <Link href="/flowers" className="wordmark flex items-center gap-2 text-foreground">
             <BrandMark className="size-9 text-[#3f5c49]" />
             {APP_NAME}
@@ -111,10 +110,10 @@ export function Shell({
             </form>
           </div>
         </div>
-      </header>
+      </StickyHeader>
       <FloralBanner />
-      <div className={`mx-auto grid gap-6 px-4 pt-5 pb-6 md:grid-cols-[15.5rem_1fr] ${wide ? "max-w-[1500px]" : "max-w-6xl"}`}>
-        <nav className="sticky top-4 hidden h-fit flex-col gap-4 self-start rounded-2xl bg-[#2c4034] p-3 text-[#f6f1e8] md:flex">
+      <div className="grid gap-6 px-4 pt-5 pb-6 md:grid-cols-[15.5rem_minmax(0,1fr)]">
+        <nav className="sticky top-16 hidden h-fit flex-col gap-4 self-start rounded-2xl bg-[#2c4034] p-3 text-[#f6f1e8] md:flex">
           {groups.map((group) =>
             group.links.length === 0 ? null : (
               <div key={group.title}>

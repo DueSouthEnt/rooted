@@ -5,6 +5,7 @@ import { useState } from "react";
 import { assignPlantingBedsAction } from "@/app/veg/actions";
 import { Button } from "@/components/veg/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/veg/ui/dialog";
+import { compareBedLabels } from "@/lib/bed-order";
 import { ukCropName } from "@/lib/veg/crop-names";
 import { formatMedium } from "@/lib/veg/dates";
 import { availabilityFor, type BedOccupancy, type BedSlot } from "@/lib/veg/planting-form";
@@ -32,9 +33,10 @@ export function PutOnBedDialog({
   const [busy, setBusy] = useState(false);
   if (!planting) return null;
   const marks = availabilityFor(beds, occupancy, planting.fieldPlantingDate, planting.lastHarvestDate, planting.id);
-  const free = marks.filter((mark) => mark.status === "free");
-  const busyBeds = marks.filter((mark) => mark.status === "clash");
   const byId = new Map(beds.map((bed) => [bed.id, bed]));
+  const byLabel = (mark: { bedId: string }) => byId.get(mark.bedId)?.label ?? "";
+  const free = marks.filter((mark) => mark.status === "free").sort((a, b) => compareBedLabels(byLabel(a), byLabel(b)));
+  const busyBeds = marks.filter((mark) => mark.status === "clash").sort((a, b) => compareBedLabels(byLabel(a), byLabel(b)));
 
   async function choose(bedId: string) {
     setBusy(true);

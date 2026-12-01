@@ -35,6 +35,14 @@ export function destination(lat: number, lng: number, bearingDeg: number, distan
   return [(lng2 * 180) / Math.PI, (lat2 * 180) / Math.PI];
 }
 
+/** Move a point by metres east and north. */
+export function shiftLngLat(point: LngLat, eastM: number, northM: number): LngLat {
+  const [lng, lat] = point;
+  const north = northM === 0 ? point : destination(lat, lng, northM >= 0 ? 0 : 180, Math.abs(northM));
+  if (eastM === 0) return north;
+  return destination(north[1], north[0], eastM >= 0 ? 90 : 270, Math.abs(eastM));
+}
+
 export function haversineM(a: LngLat, b: LngLat): number {
   const [lng1, lat1] = a;
   const [lng2, lat2] = b;
@@ -125,6 +133,14 @@ export function ringAreaM2(ring: LngLat[]): number {
     sum += points[index].x * next.y - next.x * points[index].y;
   }
   return Math.abs(sum) / 2;
+}
+
+export const OUTLINE_MESSAGE = "That stays inside the farm outline.";
+
+/** True when any corner of the shape sits outside the outline. No outline means nothing is outside. */
+export function ringOutsideOutline(shape: LngLat[], outline: LngLat[]): boolean {
+  if (outline.length < 3) return false;
+  return shape.some((corner) => !pointInRing(corner, outline));
 }
 
 export function pointInRing(point: LngLat, ring: LngLat[]): boolean {

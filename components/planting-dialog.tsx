@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { pickDate } from "@/components/date-field";
 import { addPlanting, addSuccessionGroup, clearPlantingBed, deletePlanting, deleteSuccessionGroup, updatePlanting } from "@/lib/actions";
 import { diffDays, formatDateShort } from "@/lib/dates";
 import { assignedBeds } from "@/lib/occupancy";
@@ -310,8 +311,8 @@ function PlantingForm({
       </fieldset>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm">
-          {style === "indoor" ? "Sow under cover" : "Sow or plant"}
-          <input data-testid="planting-sow" type="date" value={sowDate} onChange={(event) => { setSowDate(event.target.value); setFieldLock(null); setBloomLock(null); setEndLock(null); setClash(false); }} className="mt-1 h-11 w-full rounded-lg border border-input bg-background px-3" />
+          {style === "indoor" ? "Sow date (in nursery)" : "Sow date (in the field)"}
+          <input data-testid="planting-sow" type="date" value={sowDate} onChange={(event) => pickDate(event, (value) => { setSowDate(value); setFieldLock(null); setBloomLock(null); setEndLock(null); setClash(false); })} className="mt-1 h-11 w-full rounded-lg border border-input bg-background px-3" />
         </label>
         <label className="text-sm">
           Weeks in the nursery
@@ -325,8 +326,8 @@ function PlantingForm({
           />
         </label>
         <label className="text-sm">
-          Plant out
-          <input type="date" value={dates.fieldDate} onChange={(event) => setFieldLock(event.target.value)} className="mt-1 h-11 w-full rounded-lg border border-input bg-background px-3" />
+          {style === "indoor" ? "Transplant date" : "Plant out"}
+          <input data-testid="planting-field" type="date" value={dates.fieldDate} onChange={(event) => pickDate(event, setFieldLock)} className="mt-1 h-11 w-full rounded-lg border border-input bg-background px-3" />
         </label>
         <label className="text-sm">
           Days to maturity
@@ -334,7 +335,7 @@ function PlantingForm({
         </label>
         <label className="text-sm">
           First bloom
-          <input type="date" value={dates.bloomStart} onChange={(event) => { setBloomLock(event.target.value); setEndLock(null); }} className="mt-1 h-11 w-full rounded-lg border border-input bg-background px-3" />
+          <input type="date" value={dates.bloomStart} onChange={(event) => pickDate(event, (value) => { setBloomLock(value); setEndLock(null); })} className="mt-1 h-11 w-full rounded-lg border border-input bg-background px-3" />
         </label>
         <label className="text-sm">
           Weeks in flower

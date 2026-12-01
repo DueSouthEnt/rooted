@@ -31,11 +31,40 @@ export function parseISODate(iso: string): Date | null {
 }
 
 export function formatISODate(date: Date): string {
-  return date.toISOString().slice(0, 10);
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
+/** The calendar day in a named zone, such as Africa/Johannesburg (UTC+2) or America/New_York (UTC-5). */
+export function calendarDateInZone(now: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const year = parts.find((part) => part.type === "year")?.value ?? "0000";
+  const month = parts.find((part) => part.type === "month")?.value ?? "01";
+  const day = parts.find((part) => part.type === "day")?.value ?? "01";
+  return `${year}-${month}-${day}`;
+}
+
+/** The user's own calendar day. A UTC timestamp is not used, so midnight does not fall on the day before. */
 export function todayISO(now = new Date()): string {
-  return formatISODate(now);
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/** Keep the written calendar day. A time or a timezone on the end is ignored, not converted. */
+export function asCalendarDate(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim());
+  if (!match || !parseISODate(match[1])) return null;
+  return match[1];
 }
 
 export function addDaysISO(iso: string, days: number): string {

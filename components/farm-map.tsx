@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import "leaflet/dist/leaflet.css";
 import { useRouter } from "next/navigation";
-import { assignFlower, saveBedBlock, saveFarmBoundary, saveMappedBed, unassignFlower, updateMappedBed } from "@/lib/actions";
+import { assignFlower, moveBedBlock, saveBedBlock, saveFarmBoundary, saveMappedBed, unassignFlower, updateBedBlock, updateMappedBed } from "@/lib/actions";
 import { plantCount } from "@/lib/beds";
-import { bedIndexLabels, previewBlock, type BlockDraft } from "@/lib/blocks";
+import { bedIndexLabels, previewBlock, projectDrag, type BlockDraft } from "@/lib/blocks";
 import { BlockPanel } from "@/components/block-panel";
 import type { Flower } from "@/lib/flower";
 import {
@@ -15,9 +15,12 @@ import {
   isFarmBoundary,
   pointInRing,
   rectangleAreaM2,
+  OUTLINE_MESSAGE,
   rectangleFromCorners,
+  shiftLngLat,
   rectangleRing,
   ringAreaM2,
+  ringOutsideOutline,
   satelliteTileUrl,
   withRotation,
   type BedRectangle,
@@ -27,7 +30,7 @@ import {
 import type { BedPlantRecord, BedRecord, BlockRecord, CropRecord, FarmRecord } from "@/lib/records";
 import { formatLength, type Units } from "@/lib/units";
 
-type Mode = "move" | "outline" | "bed" | "block";
+type Mode = "move" | "pan" | "outline" | "bed" | "block";
 
 export function FarmMap({
   farm,
@@ -71,11 +74,19 @@ export function FarmMap({
   const modeRef = useRef(mode);
   const selectedRef = useRef(selected);
   const blockSpecRef = useRef({ length: blockLength, width: blockWidth, path: blockPath, rotation: blockRotation });
+  const boundaryRef = useRef(farm.boundary);
   const blocksRef = useRef(blocks);
+  const bedsRef = useRef(beds);
+  const polys = useRef(new Map<string, { setLatLngs: (latlngs: [number, number][]) => void }>());
+  const locals = useRef(new Map<string, { blockId: string; along: number; across: number; lengthM: number; widthM: number }>());
+  const spinFrame = useRef(0);
+  const skipClick = useRef(false);
   modeRef.current = mode;
   selectedRef.current = selected;
   blockSpecRef.current = { length: blockLength, width: blockWidth, path: blockPath, rotation: blockRotation };
+  boundaryRef.current = farm.boundary;
   blocksRef.current = blocks;
+  bedsRef.current = beds;
 
   const bySlug = useMemo(() => new Map(flowers.map((flower) => [flower.slug, flower])), [flowers]);
   const planned = crops
@@ -140,6 +151,8 @@ export function FarmMap({
       const group = drawn.current;
       if (!map || !group) return;
       group.clearLayers();
+      polys.current.clear();
+      locals.current.clear();
       if (boundary) {
         const ring = boundary.coordinates[0].map(([lng, lat]) => [lat, lng] as [number, number]);
         L.polygon(ring, {
@@ -174,6 +187,20 @@ export function FarmMap({
           fillColor: colour,
           fillOpacity: planted.length ? 0.78 : 0.35,
         }).addTo(group);
+        polys.current.set(bed.id, polygon);
+        if (bed.block_id && isBedRectangle(bed.geometry)) {
+          const block = blocks.find((item) => item.id === bed.block_id);
+          if (block) {
+            const local = projectDrag(block.origin, bed.geometry.center, block.rotation_deg);
+            locals.current.set(bed.id, {
+              blockId: block.id,
+              along: local.alongM,
+              across: local.acrossM,
+              lengthM: bed.geometry.lengthM,
+              widthM: bed.geometry.widthM,
+            });
+          }
+        }
         const inBlock = bed.block_id != null;
         const showIndex = inBlock && labelled.get(bed.block_id!)?.has(bed.block_index ?? 0);
         if (!inBlock) {
@@ -194,6 +221,10 @@ export function FarmMap({
           }).addTo(group);
         }
         polygon.on("click", () => {
+          if (skipClick.current) {
+            skipClick.current = false;
+            return;
+          }
           if (bed.block_id) setSelectedBlock(bed.block_id);
           const slug = selectedRef.current;
           if (!slug) return;
@@ -235,8 +266,123 @@ export function FarmMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    if (mode === "bed" || mode === "block") map.dragging.disable();
-    else map.dragging.enable();
+    if (mode === "pan") map.dragging.enable();
+    else map.dragging.disable();
+    const container = map.getContainer();
+    if (mode !== "move") return;
+    let frame = 0;
+    let gesture: {
+      kind: "pan" | "bed" | "block";
+      x: number;
+      y: number;
+      start: LngLat;
+      moved: boolean;
+      blockId: string | null;
+      starts: Map<string, LngLat>;
+      east: number;
+      north: number;
+    } | null = null;
+    const toLngLat = (event: PointerEvent): LngLat => {
+      const rect = container.getBoundingClientRect();
+      const latlng = map.containerPointToLatLng([event.clientX - rect.left, event.clientY - rect.top]);
+      return [latlng.lng, latlng.lat];
+    };
+    const down = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      const point = toLngLat(event);
+      const bed = [...bedsRef.current].reverse().find((item) => isBedRectangle(item.geometry) && pointInRing(point, rectangleRing(item.geometry)));
+      if (!bed) {
+        gesture = { kind: "pan", x: event.clientX, y: event.clientY, start: point, moved: false, blockId: null, starts: new Map(), east: 0, north: 0 };
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      const members = bed.block_id ? bedsRef.current.filter((item) => item.block_id === bed.block_id) : [bed];
+      const starts = new Map<string, LngLat>();
+      for (const item of members) {
+        if (isBedRectangle(item.geometry)) starts.set(item.id, item.geometry.center);
+      }
+      gesture = { kind: bed.block_id ? "block" : "bed", x: event.clientX, y: event.clientY, start: point, moved: false, blockId: bed.block_id, starts, east: 0, north: 0 };
+      if (bed.block_id) setSelectedBlock(bed.block_id);
+    };
+    const move = (event: PointerEvent) => {
+      if (!gesture) return;
+      if (gesture.kind === "pan") {
+        const dx = event.clientX - gesture.x;
+        const dy = event.clientY - gesture.y;
+        if (!gesture.moved && Math.hypot(dx, dy) < 3) return;
+        gesture.moved = true;
+        map.panBy([-(event.clientX - gesture.x), -(event.clientY - gesture.y)], { animate: false });
+        gesture.x = event.clientX;
+        gesture.y = event.clientY;
+        return;
+      }
+      const here = toLngLat(event);
+      const lat = (gesture.start[1] * Math.PI) / 180;
+      const east = (here[0] - gesture.start[0]) * 111_320 * Math.cos(lat);
+      const north = (here[1] - gesture.start[1]) * 111_320;
+      if (!gesture.moved && Math.hypot(east, north) < 0.4) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (!gesture || gesture.kind === "pan") return;
+        const outline = boundaryRef.current?.coordinates?.[0] ?? [];
+        for (const [id, center] of gesture.starts) {
+          const item = bedsRef.current.find((bed) => bed.id === id);
+          if (!item || !isBedRectangle(item.geometry)) continue;
+          const geometry = { ...item.geometry, center: shiftLngLat(center, east, north) };
+          if (ringOutsideOutline(rectangleRing(geometry), outline)) {
+            setMessage(OUTLINE_MESSAGE);
+            return;
+          }
+        }
+        for (const [id, center] of gesture.starts) {
+          const item = bedsRef.current.find((bed) => bed.id === id);
+          const poly = polys.current.get(id);
+          if (!item || !isBedRectangle(item.geometry) || !poly) continue;
+          const geometry = { ...item.geometry, center: shiftLngLat(center, east, north) };
+          poly.setLatLngs(rectangleRing(geometry).map(([lng, lat]) => [lat, lng]));
+        }
+        gesture.east = east;
+        gesture.north = north;
+        gesture.moved = true;
+      });
+    };
+    const up = () => {
+      const current = gesture;
+      gesture = null;
+      cancelAnimationFrame(frame);
+      if (!current?.moved || current.kind === "pan") return;
+      skipClick.current = true;
+      if (current.kind === "block" && current.blockId) {
+        void moveBedBlock(farm.id, current.blockId, current.east, current.north).then((result) => {
+          if (result && "error" in result && result.error) setMessage(result.error);
+          router.refresh();
+        });
+        return;
+      }
+      const id = [...current.starts.keys()][0];
+      const bed = id ? bedsRef.current.find((item) => item.id === id) : null;
+      const center = id ? current.starts.get(id) : null;
+      if (!bed || !center || !isBedRectangle(bed.geometry)) return;
+      void updateMappedBed(farm.id, bed.id, { ...bed.geometry, center: shiftLngLat(center, current.east, current.north) }).then((result) => {
+        if (result && "error" in result && result.error) setMessage(result.error);
+        router.refresh();
+      });
+    };
+    container.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    return () => {
+      container.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      cancelAnimationFrame(frame);
+    };
+  }, [mode, mapReady, farm.id, router]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
     const container = map.getContainer();
     let start: LngLat | null = null;
     let pending: BlockDraft | null = null;
@@ -258,19 +404,30 @@ export function FarmMap({
     const move = (event: MouseEvent) => {
       if (!start) return;
       const current = toLngLat(event);
+      const outline = boundaryRef.current?.coordinates?.[0] ?? [];
+      const outside = (ring: LngLat[]) => ringOutsideOutline(ring, outline);
       if (modeRef.current === "bed") {
         const next = rectangleFromCorners(start, current);
+        if (next && outside(rectangleRing(next))) {
+          setMessage(OUTLINE_MESSAGE);
+          return;
+        }
         if (next) setDraft(next);
         return;
       }
       if (modeRef.current !== "block") return;
       const spec = blockSpecRef.current;
-      pending = previewBlock(start, current, {
+      const nextBlock = previewBlock(start, current, {
         rotationDeg: spec.rotation,
         bedLengthM: spec.length,
         bedWidthM: spec.width / 100,
         pathWidthM: spec.path / 100,
       });
+      if (nextBlock && nextBlock.beds.some((bed) => outside(rectangleRing(bed)))) {
+        setMessage(OUTLINE_MESSAGE);
+        return;
+      }
+      pending = nextBlock;
       setBlockDraft(pending);
     };
     const up = () => {
@@ -380,7 +537,14 @@ export function FarmMap({
 
   async function rotateSaved(bed: BedRecord, delta: number) {
     if (!isBedRectangle(bed.geometry)) return;
-    await updateMappedBed(farm.id, bed.id, withRotation(bed.geometry, bed.geometry.rotationDeg + delta));
+    const geometry = withRotation(bed.geometry, bed.geometry.rotationDeg + delta);
+    const outline = farm.boundary?.coordinates?.[0] ?? [];
+    if (ringOutsideOutline(rectangleRing(geometry), outline)) {
+      setMessage(OUTLINE_MESSAGE);
+      return;
+    }
+    const result = await updateMappedBed(farm.id, bed.id, geometry);
+    if (result && "error" in result && result.error) setMessage(result.error);
     router.refresh();
   }
 
@@ -440,15 +604,17 @@ export function FarmMap({
       <div className="flex flex-wrap gap-2">
         {(
           [
-            ["move", "Move"],
+            ["move", "Select"],
+            ["pan", "Pan"],
             ["outline", "Draw outline"],
-            ["bed", "Draw a bed"],
+            ["bed", "Draw single bed"],
             ["block", "Bed block"],
           ] as const
         ).map(([value, label]) => (
           <button
             key={value}
             type="button"
+            title={value === "bed" ? "Draw one bed, not a whole block." : undefined}
             onClick={() => {
               if (value === "block") setBlockOpen(true);
               else setMode(value);
@@ -605,7 +771,44 @@ export function FarmMap({
         <div className="overflow-hidden rounded-2xl border border-border shadow-sm">
           <div ref={node} className="z-0 h-[68dvh] min-h-80 w-full touch-none" />
         </div>
-        {activeBlock ? <BlockPanel farmId={farm.id} block={activeBlock} /> : <div className="hidden xl:block" />}
+        {activeBlock ? (
+          <BlockPanel
+            farmId={farm.id}
+            block={activeBlock}
+            onRotatePreview={(degrees) => {
+              cancelAnimationFrame(spinFrame.current);
+              spinFrame.current = requestAnimationFrame(() => {
+                const block = blocksRef.current.find((item) => item.id === activeBlock.id);
+                if (!block) return;
+                const radians = (degrees * Math.PI) / 180;
+                const sin = Math.sin(radians);
+                const cos = Math.cos(radians);
+                for (const [id, local] of locals.current) {
+                  if (local.blockId !== block.id) continue;
+                  const poly = polys.current.get(id);
+                  if (!poly) continue;
+                  const center = shiftLngLat(block.origin, local.along * sin + local.across * cos, local.along * cos - local.across * sin);
+                  const ring = rectangleRing({
+                    type: "rectangle",
+                    center,
+                    lengthM: local.lengthM,
+                    widthM: local.widthM,
+                    rotationDeg: degrees,
+                  });
+                  poly.setLatLngs(ring.map(([lng, lat]) => [lat, lng]));
+                }
+              });
+            }}
+            onRotateCommit={(degrees) => {
+              void updateBedBlock(farm.id, activeBlock.id, { rotationDeg: degrees }).then((result) => {
+                if (result && "error" in result && result.error) setMessage(result.error);
+                router.refresh();
+              });
+            }}
+          />
+        ) : (
+          <div className="hidden xl:block" />
+        )}
       </div>
 
       {draft ? (

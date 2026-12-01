@@ -24,7 +24,8 @@ describe("bed block layout", () => {
     if (!draft) return;
     expect(draft.count).toBeGreaterThan(1);
     expect(draft.beds).toHaveLength(draft.count);
-    expect(draft.bedLengthM).toBeGreaterThan(8);
+    expect(draft.bedLengthM).toBeLessThanOrEqual(8);
+    expect(draft.bedLengthM).toBeGreaterThan(0.4);
     const step = haversineM(draft.beds[0].center, draft.beds[1].center);
     expect(step).toBeGreaterThan(1.1);
     expect(step).toBeLessThan(1.2);

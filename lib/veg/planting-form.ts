@@ -210,6 +210,13 @@ function nextFreeRun(
   return null;
 }
 
+/** Days to shift each succession so its harvest starts the day the previous one ends. */
+export function successionOffsets(count: number, harvestWindowDays: number): number[] {
+  const total = Math.max(1, Math.min(24, Math.round(count)));
+  const step = Math.max(1, Math.round(harvestWindowDays));
+  return Array.from({ length: total }, (_, index) => index * step);
+}
+
 export function basicPlantingTasks(input: {
   cropName: string;
   cultivar: string;

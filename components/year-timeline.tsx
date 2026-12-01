@@ -4,12 +4,14 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PlantingDialog } from "@/components/planting-dialog";
 import { PlantingDragSurface } from "@/components/planting-drag";
-import { addPlanting, assignMany, assignPlantingBeds, shiftPlanting } from "@/lib/actions";
+import { compareBedLabels } from "@/lib/bed-order";
+import { addPlanting, assignMany, assignPlantingBeds, clearPlantingBed, shiftPlanting } from "@/lib/actions";
 import { diffDays, formatDateShort } from "@/lib/dates";
 import type { Flower } from "@/lib/flower";
 import { assignedBeds, bedsEmptyInMonth, bedWeekUtilisation, consecutiveBeds, freeBedIds, longestOpenGap } from "@/lib/occupancy";
 import { frostMarker, shiftDates, yearBars, type FlowerWindow, type PlantingDates, type SowSuggestion } from "@/lib/schedule";
 import { placeSuccessionSeries } from "@/lib/succession";
+import { clearTextSelection, createYearDrag, endYearDrag, holdText, moveYearDrag, type BedFit, type YearDrag } from "@/lib/year-drag";
 import type { SitePlan } from "@/lib/tasks";
 
 export function YearTimeline({
@@ -41,13 +43,8 @@ export function YearTimeline({
 }) {
   const router = useRouter();
   const gridRef = useRef<HTMLDivElement>(null);
-  const dragPaint = useRef<{
-    free: Set<string>;
-    hover: string | null;
-    frame: number;
-    point: { x: number; y: number } | null;
-    series: PlantingDates[] | null;
-  } | null>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
+  const dragPaint = useRef<(YearDrag & { series: PlantingDates[] | null }) | null>(null);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -61,7 +58,12 @@ export function YearTimeline({
     setRows(plantings);
   }
   const days = diffDays(`${season}-01-01`, `${season}-12-31`) + 1;
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const months = monthNames.map((name, index) => {
+    const start = `${season}-${String(index + 1).padStart(2, "0")}-01`;
+    const next = index === 11 ? `${season + 1}-01-01` : `${season}-${String(index + 2).padStart(2, "0")}-01`;
+    return { name, width: (diffDays(start, next) / days) * 100 };
+  });
   const todayLeft = today.startsWith(String(season)) ? (diffDays(`${season}-01-01`, today) / days) * 100 : null;
   const springLeft = lastSpring ? frostMarker(lastSpring, season) : null;
   const autumnLeft = firstAutumn ? frostMarker(firstAutumn, season) : null;
@@ -83,19 +85,6 @@ export function YearTimeline({
   );
   const trayGroups = useMemo(() => groupTray(unassigned), [unassigned]);
   const visibleSuggestions = suggestions.filter((item) => !hiddenSow.includes(item.flower.slug));
-
-  const applyClasses = useCallback((free: Set<string> | null, hover: string | null) => {
-    const root = gridRef.current;
-    if (!root) return;
-    root.querySelectorAll<HTMLElement>("[data-bed-id]").forEach((row) => {
-      const id = row.dataset.bedId ?? "";
-      const isFree = Boolean(free?.has(id));
-      row.classList.toggle("bed-free", isFree);
-      row.classList.toggle("bed-busy", Boolean(free) && !isFree);
-      row.classList.toggle("bed-hover", hover === id && isFree);
-      row.classList.remove("bed-preview");
-    });
-  }, []);
 
   const plantingFor = useCallback(
     (id: string) =>
@@ -120,50 +109,42 @@ export function YearTimeline({
       if (!planting) return;
       const end = planting.liftDate && planting.liftDate > planting.bloomEnd ? planting.liftDate : planting.bloomEnd;
       const free = new Set(freeBedIds(rows, bedIds, planting.fieldDate, end, planting.id.startsWith("sow:") ? undefined : planting.id));
-      dragPaint.current = { free, hover: null, frame: 0, point: null, series };
-      applyClasses(free, null);
+      const fits = new Map<string, BedFit>();
+      for (const bedId of bedIds) fits.set(bedId, free.has(bedId) ? "free" : "busy");
+      dragPaint.current = { ...createYearDrag(fits), series };
+      holdText(shellRef.current, true);
+      clearTextSelection();
     },
-    [applyClasses, bedIds, plantingFor, rows, seriesFor],
+    [bedIds, plantingFor, rows, seriesFor],
   );
 
   const hoverDrag = useCallback(
     (point: { x: number; y: number }) => {
       const drag = dragPaint.current;
       if (!drag) return;
-      drag.point = point;
-      if (drag.frame) return;
-      drag.frame = requestAnimationFrame(() => {
-        const current = dragPaint.current;
-        if (!current) return;
-        current.frame = 0;
-        const at = current.point;
-        if (!at) return;
-        const next = bedUnderPointer(gridRef.current, at.x, at.y);
-        if (next === current.hover) return;
-        current.hover = next;
-        applyClasses(current.free, next);
-        if (current.series && next) {
-          const plan = placeSuccessionSeries({
-            series: current.series,
-            startBedId: next,
-            blockBedIds: bedsInGroup(beds, next).map((bed) => bed.id),
-            plantings: rows,
-          });
-          for (const placement of plan.placed) {
-            gridRef.current?.querySelector(`[data-bed-id="${placement.bedId}"]`)?.classList.add("bed-preview");
-          }
+      moveYearDrag(drag, point, gridRef.current, (next) => {
+        gridRef.current?.querySelectorAll<HTMLElement>(".bed-preview").forEach((row) => row.classList.remove("bed-preview"));
+        const series = dragPaint.current?.series;
+        if (!series || !next) return;
+        const plan = placeSuccessionSeries({
+          series,
+          startBedId: next,
+          blockBedIds: bedsInGroup(beds, next).map((bed) => bed.id),
+          plantings: rows,
+        });
+        for (const placement of plan.placed) {
+          gridRef.current?.querySelector(`[data-bed-id="${placement.bedId}"]`)?.classList.add("bed-preview");
         }
       });
     },
-    [applyClasses, beds, rows],
+    [beds, rows],
   );
 
   const endDrag = useCallback(() => {
-    const drag = dragPaint.current;
-    if (drag?.frame) cancelAnimationFrame(drag.frame);
+    endYearDrag(dragPaint.current, gridRef.current);
     dragPaint.current = null;
-    applyClasses(null, null);
-  }, [applyClasses]);
+    holdText(shellRef.current, false);
+  }, []);
 
   const editPlanting = useCallback((planting: PlantingDates) => setDialog(planting), []);
   const shift = useCallback(
@@ -308,8 +289,23 @@ export function YearTimeline({
     void dropOn(id, point, "move");
   }
 
+  const unassign = useCallback(
+    async (id: string) => {
+      setRows((current) => current.map((item) => (item.id === id ? { ...item, bedId: null, bedIds: [] } : item)));
+      const result = await clearPlantingBed(farmId, id);
+      if (result && "error" in result && result.error) {
+        setMessage(String(result.error));
+        router.refresh();
+        return;
+      }
+      setMessage("Taken off the bed. It is back in the tray.");
+      router.refresh();
+    },
+    [farmId, router],
+  );
+
   return (
-    <div className="space-y-4">
+    <div ref={shellRef} className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-xs tracking-[0.16em] text-muted-foreground uppercase">Year plan</p>
@@ -324,7 +320,7 @@ export function YearTimeline({
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="Bed-weeks used" value={`${use.percent}%`} note={`${use.usedWeeks} of ${use.totalWeeks} bed-weeks`} />
-        <Stat label={`Beds empty in ${months[month - 1]}`} value={String(emptyMonth.length)} note={bedIds.length ? `of ${bedIds.length}` : "No beds yet"} />
+        <Stat label={`Beds empty in ${months[month - 1]?.name ?? "this month"}`} value={String(emptyMonth.length)} note={bedIds.length ? `of ${bedIds.length}` : "No beds yet"} />
         <Stat label="Unplanted" value={String(unassigned.length + suggestions.length)} note="In the tray, dates already set" />
       </div>
       {gap && quick && gapBed ? (
@@ -438,8 +434,8 @@ export function YearTimeline({
               <div className="sticky left-0 z-30 border-r bg-card px-3 py-2 text-xs text-muted-foreground">Bed</div>
               <div>
                 <div className="flex">
-                  {months.map((monthName) => (
-                    <div key={monthName} className="w-[8.333%] border-l px-1 py-1 text-[11px] text-muted-foreground">{monthName}</div>
+                  {months.map((month) => (
+                    <div key={month.name} className="border-l px-1 py-1 text-[11px] text-muted-foreground" style={{ width: `${month.width}%` }}>{month.name}</div>
                   ))}
                 </div>
                 <div className="relative h-4 border-t">
@@ -474,6 +470,7 @@ export function YearTimeline({
                           onEdit={editPlanting}
                           onShift={shift}
                           onMove={movePlanting}
+                          onUnassign={unassign}
                           onDragStart={beginDrag}
                           onDragMove={hoverDrag}
                           onDragEnd={endDrag}
@@ -536,6 +533,7 @@ const BedRow = memo(function BedRow({
   onEdit,
   onShift,
   onMove,
+  onUnassign,
   onDragStart,
   onDragMove,
   onDragEnd,
@@ -546,6 +544,7 @@ const BedRow = memo(function BedRow({
   onEdit: (planting: PlantingDates) => void;
   onShift: (id: string, days: number) => void;
   onMove: (id: string, point: { x: number; y: number }) => void;
+  onUnassign: (id: string) => void;
   onDragStart: (id: string) => void;
   onDragMove: (point: { x: number; y: number }) => void;
   onDragEnd: () => void;
@@ -557,11 +556,18 @@ const BedRow = memo(function BedRow({
     node.current?.setAttribute("data-renders", String(renders.current));
   });
   return (
-    <div ref={node} data-bed-id={bed.id} data-testid={`bed-row-${bed.id}`} className="bed-row grid h-8 grid-cols-[12rem_minmax(0,1fr)] border-t">
-      <div className="bed-label sticky left-0 z-10 flex items-center border-r px-3 text-xs">
-        <span className="truncate">{labelFor(bed)}</span>
+    <div ref={node} data-bed-id={bed.id} data-testid={`bed-row-${bed.id}`} className="bed-row grid min-h-8 grid-cols-[12rem_minmax(0,1fr)] border-t">
+      <div className="bed-label sticky left-0 z-10 flex flex-col justify-center gap-0.5 border-r px-3 py-1 text-xs select-none">
+        <span className="truncate font-medium">{labelFor(bed)}</span>
+        {plantings.length === 0 ? <span className="text-muted-foreground">Empty</span> : null}
+        {plantings.map((planting) => (
+          <span key={planting.id} className="truncate text-muted-foreground" data-testid={`bed-crop-${planting.id}`}>
+            {planting.flowerName}
+            {planting.variety ? ` · ${planting.variety}` : ""}
+          </span>
+        ))}
       </div>
-      <div className="relative h-8">
+      <div className="relative min-h-8">
         {plantings.map((planting) => (
           <Bar
             key={planting.id}
@@ -570,6 +576,7 @@ const BedRow = memo(function BedRow({
             onEdit={onEdit}
             onShift={onShift}
             onMove={onMove}
+            onUnassign={onUnassign}
             onDragStart={onDragStart}
             onDragMove={onDragMove}
             onDragEnd={onDragEnd}
@@ -593,6 +600,7 @@ function Bar({
   onEdit,
   onShift,
   onMove,
+  onUnassign,
   onDragStart,
   onDragMove,
   onDragEnd,
@@ -602,6 +610,7 @@ function Bar({
   onEdit: (planting: PlantingDates) => void;
   onShift: (id: string, days: number) => void;
   onMove: (id: string, point: { x: number; y: number }) => void;
+  onUnassign: (id: string) => void;
   onDragStart: (id: string) => void;
   onDragMove: (point: { x: number; y: number }) => void;
   onDragEnd: () => void;
@@ -612,9 +621,12 @@ function Bar({
   const preview = useRef(0);
   return (
     <div
-      className="relative h-full cursor-grab"
+      className="relative h-full min-h-8 cursor-grab select-none"
+      title={`${planting.flowerName}${planting.variety ? ` · ${planting.variety}` : ""}`}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
+        event.preventDefault();
+        clearTextSelection();
         event.currentTarget.setPointerCapture(event.pointerId);
         origin.current = { x: event.clientX, y: event.clientY, width: event.currentTarget.getBoundingClientRect().width, dragging: false };
         preview.current = 0;
@@ -645,13 +657,21 @@ function Bar({
           onEdit(planting);
           return;
         }
+        const under = document.elementFromPoint(event.clientX, event.clientY);
+        if (under?.closest("[data-testid=unplanted-tray]")) {
+          onUnassign(planting.id);
+          return;
+        }
         const bedId = bedUnderPointer(null, event.clientX, event.clientY);
         const staying = assignedBeds(planting);
         if (bedId && !staying.includes(bedId)) {
           onMove(planting.id, { x: event.clientX, y: event.clientY });
           return;
         }
-        if (Math.abs(moved) >= 1) onShift(planting.id, moved);
+        const dx = event.clientX - started.x;
+        const dy = event.clientY - started.y;
+        if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) >= started.width * 0.02 && Math.abs(moved) >= 1) onShift(planting.id, moved);
+        else if (Math.hypot(dx, dy) < 24) onEdit(planting);
       }}
       onPointerCancel={() => {
         origin.current = null;
@@ -665,10 +685,6 @@ function Bar({
         {bars.growing ? <span className="absolute top-0 h-full bg-[#f3e0c8]" style={boxStyle(bars.growing)} /> : null}
         {bars.bloom ? <span className="absolute top-0 h-full rounded-r-sm bg-[#e7b7c6]" style={boxStyle(bars.bloom)} /> : null}
         {bars.lift ? <span className="absolute top-0 h-full bg-[#c45b86]" style={boxStyle(bars.lift)} /> : null}
-        <span className="pointer-events-none absolute inset-0 flex items-center truncate px-1 text-[11px] font-medium text-[#2c2622]">
-          {planting.flowerName}
-          {planting.variety ? ` · ${planting.variety}` : ""}
-        </span>
       </span>
     </div>
   );
@@ -707,7 +723,7 @@ function boxStyle(box: { left: number; width: number }) {
 function groupBeds(beds: YearTimelineBeds): { id: string; label: string; beds: YearTimelineBeds }[] {
   const groups = new Map<string, { id: string; label: string; beds: YearTimelineBeds }>();
   const singles: YearTimelineBeds = [];
-  for (const bed of [...beds].sort((a, b) => (a.blockIndex ?? 0) - (b.blockIndex ?? 0) || a.name.localeCompare(b.name, "en-GB"))) {
+  for (const bed of [...beds].sort((a, b) => (a.blockIndex ?? 0) - (b.blockIndex ?? 0) || compareBedLabels(a.name, b.name))) {
     if (!bed.blockId) {
       singles.push(bed);
       continue;
@@ -768,7 +784,7 @@ function bedsInGroup(beds: YearTimelineBeds, bedId: string): YearTimelineBeds {
   if (!bed) return [];
   return beds
     .filter((item) => item.blockId === bed.blockId)
-    .sort((a, b) => (a.blockIndex ?? 0) - (b.blockIndex ?? 0) || a.name.localeCompare(b.name, "en-GB"));
+    .sort((a, b) => (a.blockIndex ?? 0) - (b.blockIndex ?? 0) || compareBedLabels(a.name, b.name));
 }
 
 function labelFor(bed: { name: string; blockName: string | null; blockIndex: number | null }): string {

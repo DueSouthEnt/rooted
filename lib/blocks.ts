@@ -108,7 +108,7 @@ export function previewBlock(origin: LngLat, current: LngLat, spec: BlockSpec): 
   const count = bedsInSpan(acrossAbs, spec.bedWidthM, spec.pathWidthM);
   if (count < 1) return null;
   const alongAbs = Math.abs(alongM);
-  const bedLengthM = alongAbs >= 1 ? alongAbs : spec.bedLengthM;
+  const bedLengthM = Math.min(spec.bedLengthM, alongAbs);
   if (bedLengthM < 0.4) return null;
   const alongSign = alongM < 0 ? -1 : 1;
   const acrossSign = acrossM < 0 ? -1 : 1;

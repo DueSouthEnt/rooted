@@ -5,7 +5,8 @@ import { SharedBedBoard } from "@/components/shared-bed-board";
 import { todayISO } from "@/lib/veg/dates";
 import { plantingFrostWarnings } from "@/lib/veg/frost";
 import { standardBedLengthMetres } from "@/lib/veg/bed-length";
-import { getFarmSettings, getFrostContext, listBlocks, listCrops, listPlantings, listTasks } from "@/lib/veg/queries";
+import { readDisplayUnit } from "@/lib/veg/display-unit";
+import { getFarmSettings, getFrostContext, listAdvicePlantings, listBedRefs, listBlocks, listCompanions, listCrops, listPlantings, listTasks, rotationYearSetting } from "@/lib/veg/queries";
 import { getSeason } from "@/lib/veg/season";
 import { createClient } from "@/lib/supabase/server";
 import { loadSharedBoard } from "@/lib/shared-beds";
@@ -65,6 +66,11 @@ async function PlanContent({
       frostRiskIds={frostRiskIds}
       tasks={await listTasks()}
       standardBedLengthM={standardBedLengthMetres((await getFarmSettings())?.standardBedLengthM)}
+      displayUnit={await readDisplayUnit()}
+      rules={await listCompanions()}
+      spans={await listAdvicePlantings()}
+      bedRefs={await listBedRefs()}
+      rotationYears={await rotationYearSetting()}
     />
     </div>
   );

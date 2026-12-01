@@ -50,14 +50,14 @@ export function assessFrostRisk(input: {
       warnings.push({
         severity: "risk",
         code: "before_last_frost",
-        message: `Tender crop planted ${daysBefore} days before your average last frost (${formatMedium(lastSpring)}).`,
+        message: `Heavy frost risk: consider frost cloth or a later date. Tender crop planted ${daysBefore} days before your average last frost (${formatMedium(lastSpring)}).`,
         suggestedFieldDate: addDaysISO(lastSpring, TENDER_BUFFER_DAYS),
       });
     } else if (input.tolerance === "half_hardy" && daysBefore > HALF_HARDY_LEAD_DAYS) {
       warnings.push({
         severity: "caution",
         code: "before_last_frost",
-        message: `Half-hardy crop planted ${daysBefore} days before your average last frost (${formatMedium(lastSpring)}).`,
+        message: `Heavy frost risk: consider frost cloth or a later date. Half-hardy crop planted ${daysBefore} days before your average last frost (${formatMedium(lastSpring)}).`,
         suggestedFieldDate: lastSpring,
       });
     }

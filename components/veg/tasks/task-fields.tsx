@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { createTaskTypeAction } from "@/app/veg/actions";
+import { pickDate } from "@/components/date-field";
 import { controlClass, Field } from "@/components/veg/field";
 import { Button } from "@/components/veg/ui/button";
 import { Input } from "@/components/veg/ui/input";
@@ -152,7 +153,7 @@ export function RepeatFields({
             ))}
           </div>
           <Field label="Repeat until" hint={untilHint ?? "Repeats stop on this date. Seven weeks is the longest gap."}>
-            <Input type="date" value={value.until} onChange={(event) => onChange({ ...value, until: event.target.value })} />
+            <Input type="date" value={value.until} onChange={(event) => pickDate(event, (until) => onChange({ ...value, until }))} />
           </Field>
           {days == null ? <p className="text-sm text-warning-foreground">Use a gap from 1 day up to 7 weeks.</p> : null}
         </div>

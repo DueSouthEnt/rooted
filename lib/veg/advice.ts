@@ -4,11 +4,13 @@ import { formatMedium } from "@/lib/veg/dates";
 export const ROTATION_FAMILIES = [
   "Brassicas",
   "Alliums",
+  "Umbellifers",
   "Legumes",
   "Solanaceae",
-  "Roots/Umbellifers",
   "Cucurbits",
-  "Leafy/other",
+  "Beet and chard",
+  "Lettuce and salad",
+  "Other or perennial",
 ] as const;
 
 export type RotationFamily = (typeof ROTATION_FAMILIES)[number];
@@ -30,17 +32,21 @@ export type BedRef = { id: string; blockId: string; blockName: string; position:
 const BOTANICAL: Record<string, RotationFamily> = {
   Brassicaceae: "Brassicas",
   Amaryllidaceae: "Alliums",
+  Apiaceae: "Umbellifers",
   Fabaceae: "Legumes",
   Solanaceae: "Solanaceae",
-  Apiaceae: "Roots/Umbellifers",
   Cucurbitaceae: "Cucurbits",
+  Amaranthaceae: "Beet and chard",
+  Asteraceae: "Lettuce and salad",
 };
 
 export function rotationFamilyFor(botanical: string | null | undefined, category: string | null | undefined): RotationFamily {
+  if (category === "Perennials") return "Other or perennial";
   if (botanical && BOTANICAL[botanical]) return BOTANICAL[botanical];
   if (category === "Brassicas") return "Brassicas";
   if (category === "Alliums") return "Alliums";
-  return "Leafy/other";
+  if (category === "Legumes") return "Legumes";
+  return "Other or perennial";
 }
 
 export function datesOverlap(start: string, end: string, otherStart: string, otherEnd: string): boolean {
@@ -102,6 +108,11 @@ function spell(start: string, end: string): string {
   return `${formatMedium(start)}–${formatMedium(end)}`;
 }
 
+function grown(planting: AdvicePlanting): string {
+  const crop = ukCropName(planting.cropName).toLowerCase();
+  return planting.cultivar ? `${planting.cultivar} ${crop}` : crop;
+}
+
 export function adviceForPlacement(input: {
   planting: AdvicePlanting;
   bedIds: string[];
@@ -153,11 +164,11 @@ export function adviceForPlacement(input: {
       const earlierThisYear = history
         .filter((other) => other.seasonYear === input.planting.seasonYear && other.end < input.planting.start)
         .sort((a, b) => b.end.localeCompare(a.end))[0];
-      if (earlierThisYear && !seenSeason.has(bedId)) {
+      if (earlierThisYear && !seenSeason.has(bedId) && cropKey(earlierThisYear.cropName) !== cropKey(input.planting.cropName)) {
         seenSeason.add(bedId);
         notices.push({
           tone: "info",
-          message: `${bedPhrase(input.beds, bedId, false)} already grew ${family} this year (${earlierThisYear.cultivar}). Fine to keep going with ${family.toLowerCase()} in a long season.`,
+          message: `${bedPhrase(input.beds, bedId, false)} already has ${grown(earlierThisYear)} (${family}) this year.`,
         });
       }
       const previous = history
@@ -167,7 +178,7 @@ export function adviceForPlacement(input: {
         seenRotation.add(bedId);
         notices.push({
           tone: "bad",
-          message: `${bedPhrase(input.beds, bedId, false)} had ${family} in ${previous.seasonYear} (${previous.cultivar}). Rotating to a different family reduces clubroot and pest build-up.`,
+          message: `${bedPhrase(input.beds, bedId, false)} grew ${grown(previous)} (${family}) in ${previous.seasonYear}.`,
         });
       }
     }

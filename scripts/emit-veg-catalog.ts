@@ -1,4 +1,5 @@
 import { writeFileSync } from "node:fs";
+import { rotationFamilyFor } from "@/lib/veg/advice";
 import { CROPS } from "@/lib/veg/catalog";
 import { FROST_LOCATIONS } from "@/lib/veg/seed/frost-locations";
 import { VEGETABLES, vegetableForName, type VegetableSeed } from "@/lib/veg/seed/vegetables";
@@ -177,7 +178,7 @@ for (const crop of CROPS) {
   const vegetable: VegetableSeed | undefined = vegetableForName(alias);
   if (!vegetable) continue;
   lines.push(
-    `update public.veg_crops set vegetable_id = ${sql(vegetable.id)}, family = ${sql(vegetable.family)}, frost_tolerance = ${sql(vegetable.frostTolerance)}, min_soil_temp_c = ${sql(vegetable.minSoilTempC)}, rotation_family = null where id = ${sql(crop.id)} and farm_id is null;`,
+    `update public.veg_crops set vegetable_id = ${sql(vegetable.id)}, family = ${sql(vegetable.family)}, frost_tolerance = ${sql(vegetable.frostTolerance)}, min_soil_temp_c = ${sql(vegetable.minSoilTempC)}, rotation_family = ${sql(rotationFamilyFor(vegetable.family, vegetable.category))} where id = ${sql(crop.id)} and farm_id is null;`,
   );
 }
 
