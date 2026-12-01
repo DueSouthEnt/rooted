@@ -1,16 +1,32 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { deleteBedBlock, duplicateBedBlock, updateBedBlock } from "@/lib/actions";
 import { packedSpanM } from "@/lib/blocks";
 import { formatSquareMetres } from "@/lib/geo";
 import type { BlockRecord } from "@/lib/records";
 
-export function BlockPanel({ farmId, block }: { farmId: string; block: BlockRecord }) {
+export function BlockPanel({
+  farmId,
+  block,
+  onRotatePreview,
+  onRotateCommit,
+}: {
+  farmId: string;
+  block: BlockRecord;
+  onRotatePreview?: (degrees: number) => void;
+  onRotateCommit?: (degrees: number) => void;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const [angle, setAngle] = useState(block.rotation_deg);
+  const angleRef = useRef(block.rotation_deg);
+  useEffect(() => {
+    angleRef.current = block.rotation_deg;
+    setAngle(block.rotation_deg);
+  }, [block.rotation_deg]);
   const span = packedSpanM(block.bed_count, block.bed_width_cm / 100, block.path_width_cm / 100);
   const area = block.bed_length_m * span;
 
@@ -70,14 +86,25 @@ export function BlockPanel({ farmId, block }: { farmId: string; block: BlockReco
         disabled={busy}
       />
       <label className="block text-sm">
-        Rotation, clockwise from north: {Math.round(block.rotation_deg)}°
+        Rotation, clockwise from north: {Math.round(angle)}°
         <input
           type="range"
           min={0}
           max={180}
-          value={block.rotation_deg}
+          value={angle}
           disabled={busy}
-          onChange={(event) => void patch({ rotationDeg: Number(event.target.value) })}
+          onChange={(event) => {
+            const degrees = Number(event.target.value);
+            angleRef.current = degrees;
+            setAngle(degrees);
+            onRotatePreview?.(degrees);
+          }}
+          onPointerUp={() => {
+            const degrees = angleRef.current;
+            if (Math.round(degrees) === Math.round(block.rotation_deg)) return;
+            if (onRotateCommit) onRotateCommit(degrees);
+            else void patch({ rotationDeg: degrees });
+          }}
           className="mt-2 w-full accent-[var(--primary)]"
         />
       </label>

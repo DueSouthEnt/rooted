@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { PlantingDialog } from "@/components/planting-dialog";
 import { PlantingDragSurface } from "@/components/planting-drag";
 import { compareBedLabels } from "@/lib/bed-order";
-import { addPlanting, assignMany, assignPlantingBeds, shiftPlanting } from "@/lib/actions";
+import { addPlanting, assignMany, assignPlantingBeds, clearPlantingBed, shiftPlanting } from "@/lib/actions";
 import { diffDays, formatDateShort } from "@/lib/dates";
 import type { Flower } from "@/lib/flower";
 import { assignedBeds, bedsEmptyInMonth, bedWeekUtilisation, consecutiveBeds, freeBedIds, longestOpenGap } from "@/lib/occupancy";
@@ -309,6 +309,21 @@ export function YearTimeline({
     void dropOn(id, point, "move");
   }
 
+  const unassign = useCallback(
+    async (id: string) => {
+      setRows((current) => current.map((item) => (item.id === id ? { ...item, bedId: null, bedIds: [] } : item)));
+      const result = await clearPlantingBed(farmId, id);
+      if (result && "error" in result && result.error) {
+        setMessage(String(result.error));
+        router.refresh();
+        return;
+      }
+      setMessage("Taken off the bed. It is back in the tray.");
+      router.refresh();
+    },
+    [farmId, router],
+  );
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -475,6 +490,7 @@ export function YearTimeline({
                           onEdit={editPlanting}
                           onShift={shift}
                           onMove={movePlanting}
+                          onUnassign={unassign}
                           onDragStart={beginDrag}
                           onDragMove={hoverDrag}
                           onDragEnd={endDrag}
@@ -537,6 +553,7 @@ const BedRow = memo(function BedRow({
   onEdit,
   onShift,
   onMove,
+  onUnassign,
   onDragStart,
   onDragMove,
   onDragEnd,
@@ -547,6 +564,7 @@ const BedRow = memo(function BedRow({
   onEdit: (planting: PlantingDates) => void;
   onShift: (id: string, days: number) => void;
   onMove: (id: string, point: { x: number; y: number }) => void;
+  onUnassign: (id: string) => void;
   onDragStart: (id: string) => void;
   onDragMove: (point: { x: number; y: number }) => void;
   onDragEnd: () => void;
@@ -578,6 +596,7 @@ const BedRow = memo(function BedRow({
             onEdit={onEdit}
             onShift={onShift}
             onMove={onMove}
+            onUnassign={onUnassign}
             onDragStart={onDragStart}
             onDragMove={onDragMove}
             onDragEnd={onDragEnd}
@@ -601,6 +620,7 @@ function Bar({
   onEdit,
   onShift,
   onMove,
+  onUnassign,
   onDragStart,
   onDragMove,
   onDragEnd,
@@ -610,6 +630,7 @@ function Bar({
   onEdit: (planting: PlantingDates) => void;
   onShift: (id: string, days: number) => void;
   onMove: (id: string, point: { x: number; y: number }) => void;
+  onUnassign: (id: string) => void;
   onDragStart: (id: string) => void;
   onDragMove: (point: { x: number; y: number }) => void;
   onDragEnd: () => void;
@@ -654,13 +675,20 @@ function Bar({
           onEdit(planting);
           return;
         }
+        const under = document.elementFromPoint(event.clientX, event.clientY);
+        if (under?.closest("[data-testid=unplanted-tray]")) {
+          onUnassign(planting.id);
+          return;
+        }
         const bedId = bedUnderPointer(null, event.clientX, event.clientY);
         const staying = assignedBeds(planting);
         if (bedId && !staying.includes(bedId)) {
           onMove(planting.id, { x: event.clientX, y: event.clientY });
           return;
         }
-        if (Math.abs(moved) >= 1) onShift(planting.id, moved);
+        const dx = event.clientX - started.x;
+        const dy = event.clientY - started.y;
+        if (Math.abs(dx) > Math.abs(dy) && Math.abs(moved) >= 1) onShift(planting.id, moved);
       }}
       onPointerCancel={() => {
         origin.current = null;

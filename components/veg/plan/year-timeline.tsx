@@ -486,7 +486,7 @@ function Bar({
       role="button"
       tabIndex={0}
       data-testid={`gantt-bar-${planting.id}`}
-      className="relative h-7 cursor-grab touch-none active:cursor-grabbing"
+      className="relative z-20 h-7 w-full cursor-grab touch-none active:cursor-grabbing"
       title={`${plantingTitle(planting.cropName, planting.cultivar)}. Click to edit, or drag onto a bed or back to the list.`}
       onPointerDown={(event) => {
         if (event.pointerType === "mouse" && event.button !== 0) return;
@@ -517,9 +517,10 @@ function Bar({
           onEdit(planting.id);
           return;
         }
-        const hit = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-bed-id]");
-        const staying = planting.beds.some((bed) => bed.id === hit?.dataset.bedId);
-        if (hit?.dataset.bedId && !staying) {
+        const under = document.elementFromPoint(event.clientX, event.clientY);
+        const hit = under?.closest<HTMLElement>("[data-bed-id]");
+        const list = under?.closest("[data-testid=unassigned-list]");
+        if (list || (hit?.dataset.bedId && !planting.beds.some((bed) => bed.id === hit.dataset.bedId))) {
           onDrop(planting.id, event.clientX, event.clientY);
           return;
         }
@@ -541,9 +542,10 @@ function Bar({
       }}
     >
       <div ref={slide} className="absolute inset-0">
-      {nursery ? <span className="pointer-events-none absolute top-1 h-5 rounded-l-md bg-[#E4EDD4]" style={{ left: `${nursery.left}%`, width: `${nursery.width}%` }} /> : null}
-      {growing ? <span className="pointer-events-none absolute top-1 h-5 bg-[#E2B15A]" style={{ left: `${growing.left}%`, width: `${growing.width}%` }} /> : null}
-      {harvest ? <span className="pointer-events-none absolute top-1 h-5 rounded-r-md bg-[#8C3B2A]" style={{ left: `${harvest.left}%`, width: `${harvest.width}%` }} /> : null}
+      {nursery ? <span className="absolute top-1 h-5 rounded-l-md bg-[#E4EDD4]" style={{ left: `${nursery.left}%`, width: `${nursery.width}%` }} /> : null}
+      {growing ? <span className="absolute top-1 h-5 bg-[#E2B15A]" style={{ left: `${growing.left}%`, width: `${growing.width}%` }} /> : null}
+      {harvest ? <span className="absolute top-1 h-5 rounded-r-md bg-[#8C3B2A]" style={{ left: `${harvest.left}%`, width: `${harvest.width}%` }} /> : null}
+      <span className="absolute inset-0 z-10" />
       </div>
       {warning ? (
         <span

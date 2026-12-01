@@ -82,6 +82,7 @@ type Geom = {
 
 type Drag =
   | { kind: "draw"; start: LatLng; moved: boolean; latest: Preview | null }
+  | { kind: "pan"; x: number; y: number; moved: boolean }
   | {
       kind: "move" | "rotate" | "length" | "width";
       blockId: string;
@@ -396,6 +397,7 @@ export function SatelliteFarm({
           setPreview(next);
           return;
         }
+        if (drag.kind === "pan") return;
         if (drag.kind === "move-area") {
           const delta = deltaMetres(drag.start, here);
           if (Math.hypot(delta.eastM, delta.northM) < 0.25) return;
@@ -470,7 +472,8 @@ export function SatelliteFarm({
         if (!drag) return;
         if (drag.moved) ignoreClick.current = true;
         const currentMode = stateRef.current.mode;
-        if (currentMode === "select" || currentMode === "pan") map?.dragging.enable();
+        if (currentMode === "pan") map?.dragging.enable();
+        if (drag.kind === "pan") return;
         if (drag.kind === "draw") {
           if (drag.latest && drag.latest.bedCount > 0) apiRef.current.commitDrawn(drag.latest);
           else setPreview(null);
@@ -500,7 +503,13 @@ export function SatelliteFarm({
         const point = eventPoint(event);
         if (!point || !map) return;
         const hit = pickMapShape(point, current.blocks, current.areas);
-        if (!hit) return;
+        if (!hit) {
+          event.stopPropagation();
+          if (event.cancelable) event.preventDefault();
+          const pointer = "touches" in event && (event as TouchEvent).touches[0] ? (event as TouchEvent).touches[0] : "clientX" in event ? (event as MouseEvent) : null;
+          if (pointer) dragRef.current = { kind: "pan", x: pointer.clientX, y: pointer.clientY, moved: false };
+          return;
+        }
         event.stopPropagation();
         if (event.cancelable) event.preventDefault();
         map.dragging.disable();
@@ -543,7 +552,17 @@ export function SatelliteFarm({
         };
       };
       const follow = (event: Event) => {
-        if (!dragRef.current) return;
+        const drag = dragRef.current;
+        if (!drag) return;
+        if (drag.kind === "pan") {
+          const pointer = "touches" in event && (event as TouchEvent).touches[0] ? (event as TouchEvent).touches[0] : "clientX" in event ? (event as MouseEvent) : null;
+          if (!pointer) return;
+          map?.panBy([drag.x - pointer.clientX, drag.y - pointer.clientY], { animate: false });
+          drag.x = pointer.clientX;
+          drag.y = pointer.clientY;
+          drag.moved = true;
+          return;
+        }
         if (event.type === "touchmove" && event.cancelable) event.preventDefault();
         const here = eventPoint(event);
         if (here) publishMove(here);
@@ -615,9 +634,9 @@ export function SatelliteFarm({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (mode === "outline" || mode === "block") map.dragging.disable();
-    else map.dragging.enable();
-    map.getContainer().style.cursor = mode === "outline" || mode === "block" ? "crosshair" : "";
+    if (mode === "pan") map.dragging.enable();
+    else map.dragging.disable();
+    map.getContainer().style.cursor = mode === "outline" || mode === "block" ? "crosshair" : mode === "pan" ? "grab" : "";
   }, [mode]);
 
   const toneStamp = useMemo(() => {

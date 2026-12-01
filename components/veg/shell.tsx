@@ -13,6 +13,7 @@ import {
   Menu,
   Wheat,
 } from "lucide-react";
+import { StickyHeader } from "@/components/sticky-header";
 import { PaletteSwitch } from "@/components/veg/palette-switch";
 import { SectionSwitch } from "@/components/section-switch";
 import { APP_NAME } from "@/lib/brand";
@@ -105,7 +106,7 @@ export function AppShell({
         </aside>
       </div>
       <div className="min-w-0">
-        <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-border/80 bg-background/85 px-4 py-3 backdrop-blur lg:px-8">
+        <StickyHeader className="flex items-center justify-between gap-3 px-4 py-3 lg:px-8">
           <div className="flex items-center gap-3 lg:hidden">
             <Sheet>
               <SheetTrigger
@@ -136,7 +137,7 @@ export function AppShell({
             <SectionSwitch enabled={enabledSections} current="veg" />
             {seasonSlot}
           </div>
-        </header>
+        </StickyHeader>
         <main className="px-4 py-6 lg:px-8 lg:py-8">{children}</main>
       </div>
     </div>

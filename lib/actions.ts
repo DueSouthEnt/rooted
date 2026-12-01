@@ -12,7 +12,7 @@ import { followFlowerOutline, sharedRoomForFlower } from "@/lib/shared-beds";
 import { successionWindows } from "@/lib/succession";
 import { isPlantingMethod, shiftDates, tasksForPlanting, type PlantingDates, type PlantingMethod } from "@/lib/schedule";
 import type { BedRectangle, FarmBoundary, LngLat } from "@/lib/geo";
-import { OUTLINE_MESSAGE, destination, isBedRectangle, isFarmBoundary, rectangleRing, ringOutsideOutline, toCentimetres } from "@/lib/geo";
+import { OUTLINE_MESSAGE, destination, isBedRectangle, isFarmBoundary, rectangleRing, ringOutsideOutline, shiftLngLat, toCentimetres } from "@/lib/geo";
 import { loadFarm, loadPlantings, loadProfile, requireUser, type FarmRecord, type PlantingRecord } from "@/lib/records";
 import { farmToSite } from "@/lib/records";
 import { notifyNewSignup } from "@/lib/notify";
@@ -526,6 +526,23 @@ export async function saveBedBlock(
   revalidatePath(`/flowers/farms/${farmId}/map`);
   revalidatePath(`/flowers/farms/${farmId}/beds`);
   return { id: block.id as string };
+}
+
+export async function moveBedBlock(farmId: string, blockId: string, eastM: number, northM: number) {
+  const { supabase } = await requireUser();
+  const { data: existing } = await supabase.from("bed_blocks").select("origin").eq("id", blockId).eq("farm_id", farmId).maybeSingle();
+  if (!existing) return { error: "That block has gone missing." };
+  const { data: rows } = await supabase.from("beds").select("id, geometry").eq("block_id", blockId);
+  const outline = await outlineOf(farmId, supabase);
+  const next = (rows ?? []).flatMap((bed) => {
+    if (!isBedRectangle(bed.geometry)) return [];
+    return [{ id: bed.id as string, geometry: { ...bed.geometry, center: shiftLngLat(bed.geometry.center, eastM, northM) } }];
+  });
+  if (next.some((bed) => ringOutsideOutline(rectangleRing(bed.geometry), outline))) return { error: OUTLINE_MESSAGE };
+  await supabase.from("bed_blocks").update({ origin: shiftLngLat(existing.origin as LngLat, eastM, northM) }).eq("id", blockId);
+  for (const bed of next) await supabase.from("beds").update({ geometry: bed.geometry }).eq("id", bed.id);
+  revalidatePath(`/flowers/farms/${farmId}/map`);
+  return { ok: true as const };
 }
 
 export async function updateBedBlock(

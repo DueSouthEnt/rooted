@@ -79,7 +79,7 @@ export function AddPlantingDialog({
   displayUnit?: "m" | "ft";
 }) {
   const router = useRouter();
-  const [query, setQuery] = useState(editing ? `${editing.cropName} ${editing.cultivar}` : "");
+  const [query, setQuery] = useState(editing ? plantingTitle(editing.cropName, editing.cultivar) : "");
   const [cropId, setCropId] = useState<string | null>(editing?.cropId ?? null);
   const [creating, setCreating] = useState(false);
   const [custom, setCustom] = useState({
@@ -657,9 +657,9 @@ export function AddPlantingDialog({
               ) : null}
               {confirmRemove ? (
                 <div data-testid="remove-planting-confirm" className="flex flex-wrap items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2">
-                  <p className="text-sm text-destructive">Remove this planting and its tasks?</p>
+                  <p className="text-sm text-destructive">Delete this planting and its tasks?</p>
                   <Button type="button" variant="destructive" className="bg-[#8C3B2A] text-white hover:bg-[#6e2c1f]" data-testid="confirm-remove-planting" disabled={busy} onClick={() => void remove()}>
-                    Remove planting
+                    Delete planting
                   </Button>
                   <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirmRemove(false)}>
                     Keep it
@@ -667,7 +667,7 @@ export function AddPlantingDialog({
                 </div>
               ) : (
                 <Button type="button" variant="destructive" className="bg-[#8C3B2A] text-white hover:bg-[#6e2c1f]" data-testid="remove-planting" disabled={busy} onClick={() => setConfirmRemove(true)}>
-                  Remove planting
+                  Delete planting
                 </Button>
               )}
             </div>
