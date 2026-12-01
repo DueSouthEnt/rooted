@@ -31,6 +31,7 @@ export function PlanWorkspace({
   spans = [],
   bedRefs = [],
   rotationYears = 3,
+  displayUnit = "m",
 }: {
   crops: CropView[];
   blocks: BlockView[];
@@ -46,6 +47,7 @@ export function PlanWorkspace({
   spans?: AdvicePlanting[];
   bedRefs?: BedRef[];
   rotationYears?: number;
+  displayUnit?: "m" | "ft";
 }) {
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
@@ -191,6 +193,7 @@ export function PlanWorkspace({
         today={today}
         frost={frost}
         defaultBedLengthM={standardBedLengthM}
+        displayUnit={displayUnit}
         rules={rules}
         spans={spans}
         bedRefs={bedRefs}

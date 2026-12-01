@@ -198,6 +198,19 @@
   background: var(--card);
 }
 
+[data-bed-id].bed-free {
+  background: #d7e8c4;
+}
+[data-bed-id].bed-busy {
+  background: #ead4cc;
+}
+[data-bed-id].bed-short {
+  background: #f3cfc3;
+}
+[data-testid="unassigned-list"][data-drop-hot="true"] {
+  background: #e4edd4;
+}
+
 .bed-row.bed-free,
 .bed-row.bed-free > .bed-label {
   background: #b7d7a8;

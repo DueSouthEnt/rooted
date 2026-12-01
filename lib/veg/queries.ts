@@ -1,3 +1,4 @@
+import { sortByBedLabel } from "@/lib/bed-order";
 import { eq, getDb } from "@/lib/veg/memory";
 import { gardenerBedName } from "@/lib/veg/bed-name";
 import { beds, blocks, companions, crops, customTaskTypes, farmAreas, farmSettings, frostLocations, plantingBeds, plantings, tasks } from "@/lib/veg/tables";
@@ -222,7 +223,7 @@ function listPlantingsSync(seasonYear: number): PlantingView[] {
     rowsPerBed: row.planting.rowsPerBed,
     inRowSpacingCm: row.planting.inRowSpacingCm,
     expectedRevenue: row.planting.expectedRevenue,
-    beds: (bedsByPlanting.get(row.planting.id) ?? []).sort((a, b) => a.label.localeCompare(b.label)),
+    beds: sortByBedLabel(bedsByPlanting.get(row.planting.id) ?? [], (bed) => bed.label),
   }));
   const labels = new Map(planted.map((planting) => [planting.id, `${planting.cropName} · ${planting.cultivar}`]));
   return planted.map((planting) => ({

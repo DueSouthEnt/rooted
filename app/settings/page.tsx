@@ -20,13 +20,15 @@ export default async function SettingsPage() {
         bloom="leaf"
         kicker="Your garden"
         title="Settings"
-        lede="Metres and Celsius are the default. Inches and Fahrenheit are there for a seed packet that still thinks in them. Add the other section whenever you start growing it."
+        lede="Metres, centimetres and Celsius are the default. Feet, inches and Fahrenheit are there for a seed packet that still thinks in them. Add the other section whenever you start growing it."
       />
       <form action={updateUnits} className="rounded-2xl border border-border bg-card p-4">
         <input type="hidden" name="units" value={next} />
-        <p className="text-sm">Showing {units === "metric" ? "centimetres and Celsius" : "inches and Fahrenheit"}.</p>
-        <button type="submit" className="mt-3 h-11 rounded-full bg-primary px-4 text-sm text-primary-foreground">
-          Switch to {next === "metric" ? "cm / °C" : "in / °F"}
+        <p className="text-sm">
+          Showing {units === "metric" ? "metres, centimetres and Celsius" : "feet, inches and Fahrenheit"}. Lengths are stored in metres and converted for the screen.
+        </p>
+        <button type="submit" className="mt-3 h-11 rounded-full bg-primary px-4 text-sm text-primary-foreground" data-testid="units-switch">
+          Switch to {next === "metric" ? "metres / °C" : "feet / °F"}
         </button>
       </form>
       <section className="rounded-2xl border border-border bg-card p-4">

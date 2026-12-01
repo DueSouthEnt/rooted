@@ -22,6 +22,7 @@ export function PlantingDragSurface({
   onDragEnd,
   onDrop,
   onActivate,
+  onPlace,
 }: {
   id: string;
   label: string;
@@ -30,7 +31,10 @@ export function PlantingDragSurface({
   onDragStart: (id: string) => void;
   onDragEnd: () => void;
   onDrop: (id: string, point: { x: number; y: number }) => void;
+  /** A press that does not move. Dragging past a few pixels places the planting instead. */
   onActivate: (id: string) => void;
+  /** The "Put on a bed" control. Defaults to the same action as a click. */
+  onPlace?: (id: string) => void;
 }) {
   const drag = useRef<DragState | null>(null);
   const ghost = useRef<HTMLDivElement>(null);
@@ -97,7 +101,7 @@ export function PlantingDragSurface({
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();
-            onActivate(id);
+            (onPlace ?? onActivate)(id);
           }}
         >
           Put on a bed

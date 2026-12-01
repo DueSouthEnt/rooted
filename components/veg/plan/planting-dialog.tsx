@@ -16,6 +16,7 @@ import {
 } from "@/components/veg/ui/dialog";
 import { Input } from "@/components/veg/ui/input";
 import { Textarea } from "@/components/veg/ui/textarea";
+import { sortByBedLabel } from "@/lib/bed-order";
 import { ukCropName } from "@/lib/veg/crop-names";
 import { formatLong, formatMedium } from "@/lib/veg/dates";
 import { METHOD_LABEL } from "@/lib/veg/labels";
@@ -309,7 +310,7 @@ export function PlantingDialog({
             <div>
               <p className="text-[11px] font-medium tracking-[0.14em] text-muted-foreground uppercase">Beds</p>
               <div className="mt-2 flex flex-wrap gap-1.5">
-                {block.beds.map((bed) => {
+                {sortByBedLabel(block.beds, (bed) => bed.label).map((bed) => {
                   const on = draft.bedIds.includes(bed.id);
                   return (
                     <button

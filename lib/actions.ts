@@ -242,7 +242,12 @@ export async function updateUnits(formData: FormData) {
   const { supabase, user } = await requireUser();
   const units = formData.get("units") === "imperial" ? "imperial" : "metric";
   await supabase.from("profiles").update({ units }).eq("id", user.id);
-  revalidatePath("/flowers");
+  const { data: farms } = await supabase.from("farms").select("id").eq("user_id", user.id).order("created_at").limit(1);
+  const farmId = farms?.[0]?.id;
+  if (farmId) {
+    await supabase.from("veg_farm_settings").upsert({ farm_id: farmId, display_unit: units === "imperial" ? "ft" : "m" }, { onConflict: "farm_id" });
+  }
+  revalidatePath("/", "layout");
 }
 
 async function refreshTasks(farmId: string) {

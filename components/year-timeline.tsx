@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PlantingDialog } from "@/components/planting-dialog";
 import { PlantingDragSurface } from "@/components/planting-drag";
+import { compareBedLabels } from "@/lib/bed-order";
 import { addPlanting, assignMany, assignPlantingBeds, shiftPlanting } from "@/lib/actions";
 import { diffDays, formatDateShort } from "@/lib/dates";
 import type { Flower } from "@/lib/flower";
@@ -707,7 +708,7 @@ function boxStyle(box: { left: number; width: number }) {
 function groupBeds(beds: YearTimelineBeds): { id: string; label: string; beds: YearTimelineBeds }[] {
   const groups = new Map<string, { id: string; label: string; beds: YearTimelineBeds }>();
   const singles: YearTimelineBeds = [];
-  for (const bed of [...beds].sort((a, b) => (a.blockIndex ?? 0) - (b.blockIndex ?? 0) || a.name.localeCompare(b.name, "en-GB"))) {
+  for (const bed of [...beds].sort((a, b) => (a.blockIndex ?? 0) - (b.blockIndex ?? 0) || compareBedLabels(a.name, b.name))) {
     if (!bed.blockId) {
       singles.push(bed);
       continue;
@@ -768,7 +769,7 @@ function bedsInGroup(beds: YearTimelineBeds, bedId: string): YearTimelineBeds {
   if (!bed) return [];
   return beds
     .filter((item) => item.blockId === bed.blockId)
-    .sort((a, b) => (a.blockIndex ?? 0) - (b.blockIndex ?? 0) || a.name.localeCompare(b.name, "en-GB"));
+    .sort((a, b) => (a.blockIndex ?? 0) - (b.blockIndex ?? 0) || compareBedLabels(a.name, b.name));
 }
 
 function labelFor(bed: { name: string; blockName: string | null; blockIndex: number | null }): string {

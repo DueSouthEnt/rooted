@@ -1,3 +1,4 @@
+import { compareBedLabels } from "@/lib/bed-order";
 import { eq, getDb } from "@/lib/veg/memory";
 import { beds, blocks, crops, farmSettings, plantingBeds, plantings, tasks } from "@/lib/veg/tables";
 import { rotationFamilyFor } from "@/lib/veg/advice";
@@ -127,10 +128,7 @@ function datesFrom(sequence: SproutRun[]) {
 }
 
 function bedSort(left: string, right: string): number {
-  const a = /^(\d+)([A-Z])$/.exec(left);
-  const b = /^(\d+)([A-Z])$/.exec(right);
-  if (!a || !b) return left.localeCompare(right);
-  return Number(a[1]) - Number(b[1]) || a[2].localeCompare(b[2]);
+  return compareBedLabels(left, right);
 }
 
 export function planSproutImport(rows: SproutRow[] = sheet as SproutRow[]): { beds: string[]; plantings: PlannedPlanting[] } {

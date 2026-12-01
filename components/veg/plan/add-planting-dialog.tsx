@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
 import { clearPlantingBedsAction, deletePlantingAction, saveQuickPlantingAction, saveUserVarietyAction } from "@/app/veg/actions";
@@ -14,7 +14,7 @@ import { displayOfMetres, metresFromDisplay } from "@/lib/veg/bed-length";
 import { addDaysISO, formatMedium } from "@/lib/veg/dates";
 import { plantingFrostWarnings } from "@/lib/veg/frost";
 import type { FrostContext } from "@/lib/veg/queries";
-import { cropMatchesQuery, ukCropName } from "@/lib/veg/crop-names";
+import { cropMatchesQuery, plantingTitle, ukCropName } from "@/lib/veg/crop-names";
 import { adviceForPlacement, type AdvicePlanting, type BedRef, type CompanionRule } from "@/lib/veg/advice";
 import { AdviceList } from "@/components/veg/plan/advice-list";
 import { composePlantingDates, plantCountPhrase, type HarvestWindowUnit } from "@/lib/veg/planting-form";
@@ -61,6 +61,7 @@ export function AddPlantingDialog({
   spans = [],
   bedRefs = [],
   rotationYears = 3,
+  displayUnit: displayUnitProp = "m",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -75,6 +76,7 @@ export function AddPlantingDialog({
   spans?: AdvicePlanting[];
   bedRefs?: BedRef[];
   rotationYears?: number;
+  displayUnit?: "m" | "ft";
 }) {
   const router = useRouter();
   const [query, setQuery] = useState(editing ? `${editing.cropName} ${editing.cultivar}` : "");
@@ -104,7 +106,7 @@ export function AddPlantingDialog({
   const [bedCount, setBedCount] = useState(editing?.bedsNeeded ?? 1);
   const [successionCount, setSuccessionCount] = useState(editing?.successionCount ?? 1);
   const [lengthM, setLengthM] = useState(editing?.bedLengthM && editing.bedLengthM > 0 ? editing.bedLengthM : defaultBedLengthM);
-  const [displayUnit, setDisplayUnit] = useState<"m" | "ft">("m");
+  const [displayUnit] = useState<"m" | "ft">(displayUnitProp);
   const [rows, setRows] = useState(editing?.rowsPerBed ?? 3);
   const [spacingCm, setSpacingCm] = useState(editing?.inRowSpacingCm ?? 15);
   const [notes, setNotes] = useState(editing?.notes ?? "");
@@ -116,15 +118,6 @@ export function AddPlantingDialog({
   const [error, setError] = useState<string | null>(null);
   const [extra, setExtra] = useState<CropView | null>(null);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem("veg-display-unit");
-      if (saved === "ft" || saved === "m") setDisplayUnit(saved);
-    } catch {
-      // Metres stay on screen.
-    }
-  }, []);
 
   const varieties = extra ? [extra, ...crops.filter((crop) => crop.id !== extra.id)] : crops;
   const selected = varieties.find((crop) => crop.id === cropId) ?? null;
@@ -399,8 +392,12 @@ export function AddPlantingDialog({
                 <Field label="Harvest window (days)">
                   <Input type="number" value={custom.harvestWindowDays} onChange={(event) => setCustom({ ...custom, harvestWindowDays: Number(event.target.value) })} />
                 </Field>
-                <Field label="In-row spacing (cm)">
-                  <Input type="number" value={custom.spacingCm} onChange={(event) => setCustom({ ...custom, spacingCm: Number(event.target.value) })} />
+                <Field label={displayUnit === "ft" ? "In-row spacing (in)" : "In-row spacing (cm)"}>
+                  <Input
+                    type="number"
+                    value={displayUnit === "ft" ? Math.round((custom.spacingCm / 2.54) * 10) / 10 : custom.spacingCm}
+                    onChange={(event) => setCustom({ ...custom, spacingCm: displayUnit === "ft" ? Number(event.target.value) * 2.54 : Number(event.target.value) })}
+                  />
                 </Field>
               </div>
               <Button type="button" data-testid="save-variety" disabled={busy} onClick={() => void createVariety()}>
@@ -435,7 +432,7 @@ export function AddPlantingDialog({
               </select>
             </Field>
           ) : null}
-          {selected ? <p className="text-sm">Using {ukCropName(selected.name)} · {selected.cultivar}</p> : null}
+          {selected ? <p className="text-sm">Using {plantingTitle(selected.name, selected.cultivar)}</p> : null}
 
           <div className="flex gap-2">
             <Button type="button" data-testid="method-direct" variant={method === "direct_seeded" ? "default" : "outline"} onClick={() => { setMethod("direct_seeded"); setManualField(null); }}>
@@ -539,23 +536,30 @@ export function AddPlantingDialog({
             <Field label="Number of beds">
               <Input data-testid="bed-count" type="number" min={1} value={bedCount} onChange={(event) => setBedCount(Number(event.target.value))} />
             </Field>
-            {editing ? null : (
-              <Field label="Successions" hint="Each one is ready to harvest as the previous harvest ends.">
-                <Input
-                  data-testid="succession-count"
-                  type="number"
-                  min={1}
-                  max={24}
-                  value={successionCount}
-                  onChange={(event) => setSuccessionCount(Math.max(1, Math.min(24, Number(event.target.value) || 1)))}
-                />
-              </Field>
-            )}
+            <Field
+              label="Successions"
+              hint={editing ? "Saving updates this planting. Add another planting for a further succession." : "Each one is ready to harvest as the previous harvest ends."}
+            >
+              <Input
+                data-testid="succession-count"
+                type="number"
+                min={1}
+                max={24}
+                value={successionCount}
+                disabled={Boolean(editing)}
+                onChange={(event) => setSuccessionCount(Math.max(1, Math.min(24, Number(event.target.value) || 1)))}
+              />
+            </Field>
             <Field label="Rows per bed">
               <Input type="number" min={1} value={rows} onChange={(event) => setRows(Number(event.target.value))} />
             </Field>
-            <Field label="In-row spacing (cm)">
-              <Input type="number" step="0.5" value={spacingCm} onChange={(event) => setSpacingCm(Number(event.target.value))} />
+            <Field label={displayUnit === "ft" ? "In-row spacing (in)" : "In-row spacing (cm)"}>
+              <Input
+                type="number"
+                step="0.5"
+                value={displayUnit === "ft" ? Math.round((spacingCm / 2.54) * 10) / 10 : spacingCm}
+                onChange={(event) => setSpacingCm(displayUnit === "ft" ? Number(event.target.value) * 2.54 : Number(event.target.value))}
+              />
             </Field>
           </div>
           <p className="text-base" data-testid="plant-count">{plantPhrase}</p>

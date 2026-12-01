@@ -184,6 +184,7 @@ export async function saveDisplayUnitAction(unit: "m" | "ft") {
     const farmId = farms?.[0]?.id;
     if (!farmId) return;
     await supabase.from("veg_farm_settings").upsert({ farm_id: farmId, display_unit: unit }, { onConflict: "farm_id" });
+    await supabase.from("profiles").update({ units: unit === "ft" ? "imperial" : "metric" }).eq("id", auth.user.id);
   } catch {
     // The lengths stay in metres either way. The browser keeps the preference if this column is not there yet.
   }

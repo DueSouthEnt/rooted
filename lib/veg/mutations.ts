@@ -1099,7 +1099,7 @@ function bedSlots(db: ReturnType<typeof getDb>): BedSlot[] {
     const blockName = block?.name ?? "Block";
     return {
       id: bed.id,
-      label: gardenerBedName(blockName, bed.position),
+      label: bed.label || gardenerBedName(blockName, bed.position),
       blockId: bed.blockId,
       blockName,
       position: bed.position,

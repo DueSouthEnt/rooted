@@ -15,13 +15,14 @@ import {
   Trash2,
 } from "lucide-react";
 import type { Map as LeafletMap, LeafletMouseEvent } from "leaflet";
-import { deleteBlockAction, deleteFarmAreaAction, saveDisplayUnitAction, saveFarmAreaAction, saveFrostSettingsAction, saveMapBlockAction } from "@/app/veg/actions";
+import { deleteBlockAction, deleteFarmAreaAction, saveDisplayUnitAction, saveFarmAreaAction, saveFrostSettingsAction, saveMapBlockAction, saveStandardBedLengthAction } from "@/app/veg/actions";
 import { Button } from "@/components/veg/ui/button";
 import { Input } from "@/components/veg/ui/input";
 import { assignPlantingBedsAction } from "@/app/veg/actions";
 import { AddPlantingDialog } from "@/components/veg/plan/add-planting-dialog";
 import { PlantingDragSurface } from "@/components/veg/plan/planting-drag";
 import { PutOnBedDialog } from "@/components/veg/plan/put-on-bed";
+import { matchingPreset } from "@/lib/veg/bed-length";
 import { gardenerBedName } from "@/lib/veg/bed-name";
 import { bedLabelPx, bedNumbersToShow, labelsThatFit } from "@/lib/veg/bed-labels";
 import { ukCropName } from "@/lib/veg/crop-names";
@@ -267,8 +268,9 @@ export function SatelliteFarm({
   const [selectedBedId, setSelectedBedId] = useState<string | null>(null);
   const [pickerId, setPickerId] = useState<string | null>(null);
   showCropsRef.current = showCrops;
-  const [displayUnit, setDisplayUnit] = useState<Unit>(() => readDisplayUnit(settings.displayUnit ?? "m"));
-  const [setup, setSetup] = useState<Setup>(() => initialSetup(readDisplayUnit(settings.displayUnit ?? "m")));
+  const [displayUnit, setDisplayUnit] = useState<Unit>(settings.displayUnit ?? "m");
+  const [setup, setSetup] = useState<Setup>(() => initialSetup(settings.displayUnit ?? "m"));
+  const [usualNote, setUsualNote] = useState<string | null>(null);
 
   const stateRef = useRef({ areas, blocks, mode, setup, outlineDraft, selectedAreaId, selectedId });
   stateRef.current = { areas, blocks, mode, setup, outlineDraft, selectedAreaId, selectedId };
@@ -800,15 +802,16 @@ export function SatelliteFarm({
         if (centerLat == null || centerLng == null || spanLengthM == null || spanWidthM == null) continue;
         const center = { latitude: centerLat, longitude: centerLng };
         const selected = block.id === selectedId;
+        const physical = [...block.beds].sort((a, b) => a.position - b.position);
         drawBeds(
           center,
           spanLengthM,
           spanWidthM,
           rotation,
           block,
-          block.beds.map((bed) => bed.label),
-          block.beds.map((bed) => bed.id),
-          block.beds.map((bed) => gardenerBedName(block.name, bed.position)),
+          physical.map((bed) => bed.label),
+          physical.map((bed) => bed.id),
+          physical.map((bed) => gardenerBedName(block.name, bed.position)),
           selected,
         );
         if (selected && mode === "select") {
@@ -1237,6 +1240,23 @@ export function SatelliteFarm({
     setSetup((current) => ({ ...current, rotation: Math.round(current.rotation + delta) }));
   }
 
+  async function keepUsualLength(metres: number, nextUnit: "m" | "ft") {
+    const safe = Number.isFinite(metres) && metres >= 0.4 ? metres : 30;
+    setDisplayUnit(nextUnit);
+    try {
+      window.localStorage.setItem("veg-display-unit", nextUnit);
+    } catch {
+      // The saved preference still applies on the next visit.
+    }
+    const shown = nextUnit === "ft" ? round1(fromMetres(safe, nextUnit)) : safe;
+    setSetup(initialSetup(nextUnit));
+    setSetup((current) => ({ ...current, bedLength: shown }));
+    const length = await saveStandardBedLengthAction(safe);
+    await saveDisplayUnitAction(nextUnit);
+    setUsualNote(length.ok ? "Saved. Change the length under Frost dates, and the units in Settings." : length.error);
+    if (length.ok) router.refresh();
+  }
+
   return (
     <div className="farm-map relative -mx-4 -my-6 h-[calc(100dvh-4.25rem)] overflow-hidden bg-[#d7c4a8] lg:-mx-8 lg:-my-8">
       <div ref={mapEl} data-testid="farm-map" className="absolute inset-0 touch-none" />
@@ -1296,6 +1316,7 @@ export function SatelliteFarm({
             Search for the farm, draw its outline, then drag a rectangle. Beds fill that patch.
           </p>
         </div>
+        {blocks.length === 0 && mode !== "block" ? <UsualBedLength unit={displayUnit} note={usualNote} onSave={(metres, nextUnit) => void keepUsualLength(metres, nextUnit)} /> : null}
         <label className="grid gap-1 text-xs text-muted-foreground">
           Place or postcode
           <Input
@@ -1532,6 +1553,7 @@ export function SatelliteFarm({
               Set the bed and the path, then drag a rectangle. Parallel beds fill it. Paths sit between the beds.
             </p>
           </div>
+          {blocks.length === 0 ? <UsualBedLength unit={displayUnit} note={usualNote} onSave={(metres, nextUnit) => void keepUsualLength(metres, nextUnit)} /> : null}
           <label className="grid gap-1 text-xs text-muted-foreground">
             Block name
             <Input value={setup.name} placeholder="North slope" onChange={(event) => setSetup({ ...setup, name: event.target.value })} />
@@ -1743,6 +1765,7 @@ export function SatelliteFarm({
         today={today || watchDate}
         frost={frost}
         defaultBedLengthM={standardBedLengthM}
+        displayUnit={displayUnit}
       />
     </div>
   );
@@ -1771,15 +1794,59 @@ function round1(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
-function readDisplayUnit(fallback: Unit): Unit {
-  if (typeof window === "undefined") return fallback;
-  try {
-    const saved = window.localStorage.getItem("veg-display-unit");
-    if (saved === "m" || saved === "ft") return saved;
-  } catch {
-    // Keep the unit that came from the farm.
-  }
-  return fallback;
+function UsualBedLength({
+  unit,
+  note,
+  onSave,
+}: {
+  unit: "m" | "ft";
+  note: string | null;
+  onSave: (metres: number, unit: "m" | "ft") => void;
+}) {
+  const [metres, setMetres] = useState(30);
+  const [chosen, setChosen] = useState<"m" | "ft">(unit);
+  const preset = matchingPreset(metres);
+  const shown = chosen === "ft" ? round1(fromMetres(metres, chosen)) : metres;
+  return (
+    <div data-testid="usual-length-ask" className="grid gap-2 rounded-lg border border-border bg-background p-2">
+      <p className="font-display text-lg leading-none">How you measure</p>
+      <p className="text-xs leading-5 text-muted-foreground">
+        Lengths are stored in metres. The screen converts them. You can change units later in Settings, and the bed length under Frost dates.
+      </p>
+      <div className="flex flex-wrap gap-1" data-testid="usual-units">
+        <Button type="button" size="sm" variant={chosen === "m" ? "default" : "outline"} data-testid="usual-metric" onClick={() => setChosen("m")}>
+          Metric
+        </Button>
+        <Button type="button" size="sm" variant={chosen === "ft" ? "default" : "outline"} data-testid="usual-imperial" onClick={() => setChosen("ft")}>
+          Imperial
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">Usual bed length. 30 m is a useful market-garden bed.</p>
+      <div className="flex flex-wrap gap-1">
+        <Button type="button" size="sm" variant={preset === 15 ? "default" : "outline"} data-testid="usual-15" onClick={() => { setMetres(15); onSave(15, chosen); }}>
+          {chosen === "ft" ? "50 ft" : "15 m"}
+        </Button>
+        <Button type="button" size="sm" variant={preset === 30 ? "default" : "outline"} data-testid="usual-30" onClick={() => { setMetres(30); onSave(30, chosen); }}>
+          {chosen === "ft" ? "100 ft" : "30 m"}
+        </Button>
+      </div>
+      <label className="grid gap-1 text-xs text-muted-foreground">
+        Or your own length ({chosen})
+        <Input
+          data-testid="usual-custom"
+          type="number"
+          min={0.4}
+          step={0.1}
+          value={shown}
+          onChange={(event) => setMetres(toMetres(Number(event.target.value), chosen))}
+        />
+      </label>
+      <Button type="button" size="sm" data-testid="save-usual-length" onClick={() => onSave(metres, chosen)}>
+        Save
+      </Button>
+      {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}
+    </div>
+  );
 }
 
 function initialSetup(unit: Unit): Setup {

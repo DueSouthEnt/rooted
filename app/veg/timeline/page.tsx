@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { YearTimeline } from "@/components/veg/plan/year-timeline";
 import { todayISO } from "@/lib/veg/dates";
 import { standardBedLengthMetres } from "@/lib/veg/bed-length";
+import { readDisplayUnit } from "@/lib/veg/display-unit";
 import { getFarmSettings, getFrostContext, listAdvicePlantings, listBedRefs, listBlocks, listCompanions, listCrops, listPlantings, listTasks, rotationYearSetting } from "@/lib/veg/queries";
 import { getSeason } from "@/lib/veg/season";
 import Loading from "../loading";
@@ -43,6 +44,7 @@ async function TimelineContent({
       bedRefs={await listBedRefs()}
       rotationYears={await rotationYearSetting()}
       standardBedLengthM={standardBedLengthMetres((await getFarmSettings())?.standardBedLengthM)}
+      displayUnit={await readDisplayUnit()}
     />
   );
 }
