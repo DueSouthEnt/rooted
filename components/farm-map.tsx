@@ -15,9 +15,11 @@ import {
   isFarmBoundary,
   pointInRing,
   rectangleAreaM2,
+  OUTLINE_MESSAGE,
   rectangleFromCorners,
   rectangleRing,
   ringAreaM2,
+  ringOutsideOutline,
   satelliteTileUrl,
   withRotation,
   type BedRectangle,
@@ -71,10 +73,12 @@ export function FarmMap({
   const modeRef = useRef(mode);
   const selectedRef = useRef(selected);
   const blockSpecRef = useRef({ length: blockLength, width: blockWidth, path: blockPath, rotation: blockRotation });
+  const boundaryRef = useRef(farm.boundary);
   const blocksRef = useRef(blocks);
   modeRef.current = mode;
   selectedRef.current = selected;
   blockSpecRef.current = { length: blockLength, width: blockWidth, path: blockPath, rotation: blockRotation };
+  boundaryRef.current = farm.boundary;
   blocksRef.current = blocks;
 
   const bySlug = useMemo(() => new Map(flowers.map((flower) => [flower.slug, flower])), [flowers]);
@@ -258,19 +262,30 @@ export function FarmMap({
     const move = (event: MouseEvent) => {
       if (!start) return;
       const current = toLngLat(event);
+      const outline = boundaryRef.current?.coordinates?.[0] ?? [];
+      const outside = (ring: LngLat[]) => ringOutsideOutline(ring, outline);
       if (modeRef.current === "bed") {
         const next = rectangleFromCorners(start, current);
+        if (next && outside(rectangleRing(next))) {
+          setMessage(OUTLINE_MESSAGE);
+          return;
+        }
         if (next) setDraft(next);
         return;
       }
       if (modeRef.current !== "block") return;
       const spec = blockSpecRef.current;
-      pending = previewBlock(start, current, {
+      const nextBlock = previewBlock(start, current, {
         rotationDeg: spec.rotation,
         bedLengthM: spec.length,
         bedWidthM: spec.width / 100,
         pathWidthM: spec.path / 100,
       });
+      if (nextBlock && nextBlock.beds.some((bed) => outside(rectangleRing(bed)))) {
+        setMessage(OUTLINE_MESSAGE);
+        return;
+      }
+      pending = nextBlock;
       setBlockDraft(pending);
     };
     const up = () => {
@@ -380,7 +395,14 @@ export function FarmMap({
 
   async function rotateSaved(bed: BedRecord, delta: number) {
     if (!isBedRectangle(bed.geometry)) return;
-    await updateMappedBed(farm.id, bed.id, withRotation(bed.geometry, bed.geometry.rotationDeg + delta));
+    const geometry = withRotation(bed.geometry, bed.geometry.rotationDeg + delta);
+    const outline = farm.boundary?.coordinates?.[0] ?? [];
+    if (ringOutsideOutline(rectangleRing(geometry), outline)) {
+      setMessage(OUTLINE_MESSAGE);
+      return;
+    }
+    const result = await updateMappedBed(farm.id, bed.id, geometry);
+    if (result && "error" in result && result.error) setMessage(result.error);
     router.refresh();
   }
 
@@ -442,13 +464,14 @@ export function FarmMap({
           [
             ["move", "Move"],
             ["outline", "Draw outline"],
-            ["bed", "Draw a bed"],
+            ["bed", "Draw single bed"],
             ["block", "Bed block"],
           ] as const
         ).map(([value, label]) => (
           <button
             key={value}
             type="button"
+            title={value === "bed" ? "Draw one bed, not a whole block." : undefined}
             onClick={() => {
               if (value === "block") setBlockOpen(true);
               else setMode(value);

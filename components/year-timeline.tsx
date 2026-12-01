@@ -558,11 +558,18 @@ const BedRow = memo(function BedRow({
     node.current?.setAttribute("data-renders", String(renders.current));
   });
   return (
-    <div ref={node} data-bed-id={bed.id} data-testid={`bed-row-${bed.id}`} className="bed-row grid h-8 grid-cols-[12rem_minmax(0,1fr)] border-t">
-      <div className="bed-label sticky left-0 z-10 flex items-center border-r px-3 text-xs">
-        <span className="truncate">{labelFor(bed)}</span>
+    <div ref={node} data-bed-id={bed.id} data-testid={`bed-row-${bed.id}`} className="bed-row grid min-h-8 grid-cols-[12rem_minmax(0,1fr)] border-t">
+      <div className="bed-label sticky left-0 z-10 flex flex-col justify-center gap-0.5 border-r px-3 py-1 text-xs">
+        <span className="truncate font-medium">{labelFor(bed)}</span>
+        {plantings.length === 0 ? <span className="text-muted-foreground">Empty</span> : null}
+        {plantings.map((planting) => (
+          <span key={planting.id} className="truncate text-muted-foreground" data-testid={`bed-crop-${planting.id}`}>
+            {planting.flowerName}
+            {planting.variety ? ` · ${planting.variety}` : ""}
+          </span>
+        ))}
       </div>
-      <div className="relative h-8">
+      <div className="relative min-h-8">
         {plantings.map((planting) => (
           <Bar
             key={planting.id}
@@ -613,7 +620,8 @@ function Bar({
   const preview = useRef(0);
   return (
     <div
-      className="relative h-full cursor-grab"
+      className="relative h-full min-h-8 cursor-grab"
+      title={`${planting.flowerName}${planting.variety ? ` · ${planting.variety}` : ""}`}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -666,10 +674,6 @@ function Bar({
         {bars.growing ? <span className="absolute top-0 h-full bg-[#f3e0c8]" style={boxStyle(bars.growing)} /> : null}
         {bars.bloom ? <span className="absolute top-0 h-full rounded-r-sm bg-[#e7b7c6]" style={boxStyle(bars.bloom)} /> : null}
         {bars.lift ? <span className="absolute top-0 h-full bg-[#c45b86]" style={boxStyle(bars.lift)} /> : null}
-        <span className="pointer-events-none absolute inset-0 flex items-center truncate px-1 text-[11px] font-medium text-[#2c2622]">
-          {planting.flowerName}
-          {planting.variety ? ` · ${planting.variety}` : ""}
-        </span>
       </span>
     </div>
   );

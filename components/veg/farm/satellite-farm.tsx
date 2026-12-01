@@ -186,13 +186,21 @@ function placementWarnings(block: BlockView, areas: FarmAreaView[], all: BlockVi
   return warnings;
 }
 
+function blockFitsAreas(ring: LatLng[], areas: { outline: [number, number][] }[]): boolean {
+  const drawn = areas.filter((area) => area.outline.length >= 3);
+  if (drawn.length === 0) return true;
+  return drawn.some((area) => !blockOutsideOutline(ring, outlineRing(area.outline)));
+}
+
 function previewFromDrag(start: LatLng, end: LatLng, setup: Setup): Preview | null {
   const delta = deltaMetres(start, end);
   const local = unrotateMetres(delta.eastM, delta.northM, setup.rotation);
-  const spanLengthM = Math.abs(local.alongM);
+  const requested = toMetres(setup.bedLength, setup.unit);
+  const along = Math.max(-requested, Math.min(requested, local.alongM));
+  const spanLengthM = Math.abs(along);
   const spanWidthM = Math.abs(local.acrossM);
   if (spanLengthM < 0.8 || spanWidthM < 0.4) return null;
-  const center = offsetLatLng(start, ...pair(rotateMetres(local.alongM / 2, local.acrossM / 2, setup.rotation)));
+  const center = offsetLatLng(start, ...pair(rotateMetres(along / 2, local.acrossM / 2, setup.rotation)));
   const layout = layoutBeds({
     spanLengthM,
     spanWidthM,
@@ -379,6 +387,11 @@ export function SatelliteFarm({
         if (drag.kind === "draw") {
           drag.moved = true;
           const next = previewFromDrag(drag.start, here, stateRef.current.setup);
+          if (next && !blockFitsAreas(rectangleRing(next.center, next.spanLengthM, next.spanWidthM, next.rotation), stateRef.current.areas)) {
+            setError("That stays inside the farm outline.");
+            return;
+          }
+          setError(null);
           drag.latest = next;
           setPreview(next);
           return;
@@ -401,6 +414,17 @@ export function SatelliteFarm({
         if (drag.kind === "move" && Math.hypot(travel.eastM, travel.northM) < 0.25) return;
         drag.moved = true;
         const publish = (geom: Geom) => {
+          const ring = rectangleRing(
+            { latitude: geom.centerLat, longitude: geom.centerLng },
+            geom.spanLengthM,
+            geom.spanWidthM,
+            geom.rotationDeg,
+          );
+          if (!blockFitsAreas(ring, stateRef.current.areas)) {
+            setError("That stays inside the farm outline.");
+            return;
+          }
+          setError(null);
           pendingGeom.current = geom;
           setOverride(geom);
         };
@@ -430,12 +454,13 @@ export function SatelliteFarm({
         }
         const local = unrotateMetres(deltaMetres(drag.origin, here).eastM, deltaMetres(drag.origin, here).northM, drag.rotation);
         const minimumWidth = toMetres(block.bedWidth, block.unit);
+        const bedLengthM = toMetres(block.bedLength, block.unit);
         publish({
           id: drag.blockId,
           centerLat: drag.origin.latitude,
           centerLng: drag.origin.longitude,
           rotationDeg: drag.rotation,
-          spanLengthM: drag.kind === "length" ? Math.max(1, Math.abs(local.alongM) * 2) : drag.spanLengthM,
+          spanLengthM: drag.kind === "length" ? Math.min(bedLengthM, Math.max(1, Math.abs(local.alongM) * 2)) : drag.spanLengthM,
           spanWidthM: drag.kind === "width" ? Math.max(minimumWidth, Math.abs(local.acrossM) * 2) : drag.spanWidthM,
         });
       };
@@ -913,6 +938,12 @@ export function SatelliteFarm({
   }
 
   async function commitDrawn(next: Preview) {
+    const drawnRing = rectangleRing(next.center, next.spanLengthM, next.spanWidthM, next.rotation);
+    if (!blockFitsAreas(drawnRing, areas)) {
+      setPreview(null);
+      setError("That stays inside the farm outline.");
+      return;
+    }
     const name = setup.name.trim() || `Block ${blocks.length + 1}`;
     const containing = areas.find((area) => ringContains(outlineRing(area.outline), next.center));
     const result = await saveMapBlockAction({

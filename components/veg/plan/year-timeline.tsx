@@ -709,7 +709,12 @@ function BedRows({
               >
                 <div className="px-3 py-2 text-sm">
                   <span className="block">{bed.label}{bed.sharedBedId ? " · Shared" : ""}</span>
-                  <span className="text-xs text-muted-foreground" data-testid={`bed-crops-${bed.id}`}>{rows.map((planting) => plantingTitle(planting.cropName, planting.cultivar)).join(", ") || "Empty"}</span>
+                  <ul className="mt-0.5 grid gap-0.5 text-xs text-muted-foreground" data-testid={`bed-crops-${bed.id}`}>
+                    {rows.length === 0 ? <li>Empty</li> : null}
+                    {rows.map((planting) => (
+                      <li key={planting.id}>{plantingTitle(planting.cropName, planting.cultivar)}</li>
+                    ))}
+                  </ul>
                   <BedHistory bedId={bed.id} season={season} spans={spans} years={rotationYears} />
                 </div>
                 <div className="relative min-h-9">

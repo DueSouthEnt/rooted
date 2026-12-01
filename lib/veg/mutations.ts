@@ -873,11 +873,13 @@ export function saveMapBlock(input: {
 }): ActionResult<{ id: string; warnings: string[] }> {
   if (!input.name.trim()) return { ok: false, error: "Name the block." };
   if (input.bedWidth <= 0 || input.bedLength <= 0) return { ok: false, error: "Bed length and width need to be greater than zero." };
+  const bedLengthM = toMetres(input.bedLength, input.unit);
+  const spanLengthM = Math.min(input.spanLengthM, bedLengthM);
   const spanWidthM = input.bedCount && input.bedCount > 0
     ? spanWidthForCount(input.bedCount, input.bedWidth, input.pathWidth, input.unit)
     : input.spanWidthM;
   const layout = layoutBeds({
-    spanLengthM: input.spanLengthM,
+    spanLengthM,
     spanWidthM,
     bedLength: input.bedLength,
     bedWidth: input.bedWidth,
@@ -902,7 +904,7 @@ export function saveMapBlock(input: {
     }
   }
   const center = { latitude: input.centerLat, longitude: input.centerLng };
-  const ring = rectangleRing(center, input.spanLengthM, spanWidthM, input.rotationDeg);
+  const ring = rectangleRing(center, spanLengthM, spanWidthM, input.rotationDeg);
   const warnings: string[] = [];
   if (layout.clipped) {
     warnings.push(`The patch is shorter than ${input.bedLength} ${input.unit}. Beds were clipped to ${fromMetres(layout.bedLengthM, input.unit).toFixed(1)} ${input.unit}.`);
@@ -911,7 +913,7 @@ export function saveMapBlock(input: {
     const area = db.select().from(farmAreas).where(eq(farmAreas.id, input.farmAreaId)).get();
     if (area) {
       const outline = (JSON.parse(area.outlineJson) as [number, number][]).map(([longitude, latitude]) => ({ latitude, longitude }));
-      if (blockOutsideOutline(ring, outline)) warnings.push("This block sits outside the farm outline.");
+      if (blockOutsideOutline(ring, outline)) return { ok: false, error: "That stays inside the farm outline." };
     }
   }
   const others = db.select().from(blocks).all().filter((block) => block.id !== id && block.centerLat != null && block.centerLng != null && block.spanLengthM && block.spanWidthM);
@@ -939,7 +941,7 @@ export function saveMapBlock(input: {
       centerLat: input.centerLat,
       centerLng: input.centerLng,
       rotationDeg: input.rotationDeg,
-      spanLengthM: input.spanLengthM,
+      spanLengthM,
       spanWidthM,
       updatedAt: stamp,
     };

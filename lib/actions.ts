@@ -12,7 +12,7 @@ import { followFlowerOutline, sharedRoomForFlower } from "@/lib/shared-beds";
 import { successionWindows } from "@/lib/succession";
 import { isPlantingMethod, shiftDates, tasksForPlanting, type PlantingDates, type PlantingMethod } from "@/lib/schedule";
 import type { BedRectangle, FarmBoundary, LngLat } from "@/lib/geo";
-import { destination, isBedRectangle, isFarmBoundary, toCentimetres } from "@/lib/geo";
+import { OUTLINE_MESSAGE, destination, isBedRectangle, isFarmBoundary, rectangleRing, ringOutsideOutline, toCentimetres } from "@/lib/geo";
 import { loadFarm, loadPlantings, loadProfile, requireUser, type FarmRecord, type PlantingRecord } from "@/lib/records";
 import { farmToSite } from "@/lib/records";
 import { notifyNewSignup } from "@/lib/notify";
@@ -375,12 +375,20 @@ export async function saveFarmBoundary(farmId: string, boundary: FarmBoundary | 
   return { ok: true };
 }
 
+async function outlineOf(farmId: string, supabase: Awaited<ReturnType<typeof createClient>>) {
+  const { data } = await supabase.from("farms").select("boundary").eq("id", farmId).maybeSingle();
+  const boundary = data?.boundary as FarmBoundary | null | undefined;
+  return boundary && isFarmBoundary(boundary) ? boundary.coordinates[0] : [];
+}
+
 export async function saveMappedBed(
   farmId: string,
   input: { name: string; bedKind: string; geometry: BedRectangle },
 ) {
   const { supabase } = await requireUser();
   if (!isBedRectangle(input.geometry)) return { error: "That shape isn't a bed yet." };
+  const outline = await outlineOf(farmId, supabase);
+  if (ringOutsideOutline(rectangleRing(input.geometry), outline)) return { error: OUTLINE_MESSAGE };
   const { lengthCm, widthCm } = toCentimetres(input.geometry);
   if (lengthCm < 40 || widthCm < 40 || lengthCm > 200000 || widthCm > 200000) {
     return { error: "Beds on the map need to be at least 40 cm on each side, and no longer than 2 km." };
@@ -414,6 +422,8 @@ export async function updateMappedBed(
 ) {
   const { supabase } = await requireUser();
   if (!isBedRectangle(geometry)) return { error: "That shape isn't a bed." };
+  const outline = await outlineOf(farmId, supabase);
+  if (ringOutsideOutline(rectangleRing(geometry), outline)) return { error: OUTLINE_MESSAGE };
   const { lengthCm, widthCm } = toCentimetres(geometry);
   const { error } = await supabase
     .from("beds")
@@ -477,6 +487,8 @@ export async function saveBedBlock(
     alongSign: input.alongSign,
     acrossSign: input.acrossSign,
   });
+  const outline = await outlineOf(farmId, supabase);
+  if (draft.beds.some((bed) => ringOutsideOutline(rectangleRing(bed), outline))) return { error: OUTLINE_MESSAGE };
   const { data: block, error } = await supabase
     .from("bed_blocks")
     .insert({
@@ -550,6 +562,8 @@ export async function updateBedBlock(
     alongSign: existing.along_sign,
     acrossSign: existing.across_sign,
   });
+  const outline = await outlineOf(farmId, supabase);
+  if (draft.beds.some((bed) => ringOutsideOutline(rectangleRing(bed), outline))) return { error: OUTLINE_MESSAGE };
   const { data: currentBeds } = await supabase
     .from("beds")
     .select("id, block_index")

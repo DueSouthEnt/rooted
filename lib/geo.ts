@@ -127,6 +127,14 @@ export function ringAreaM2(ring: LngLat[]): number {
   return Math.abs(sum) / 2;
 }
 
+export const OUTLINE_MESSAGE = "That stays inside the farm outline.";
+
+/** True when any corner of the shape sits outside the outline. No outline means nothing is outside. */
+export function ringOutsideOutline(shape: LngLat[], outline: LngLat[]): boolean {
+  if (outline.length < 3) return false;
+  return shape.some((corner) => !pointInRing(corner, outline));
+}
+
 export function pointInRing(point: LngLat, ring: LngLat[]): boolean {
   const [x, y] = point;
   let inside = false;
