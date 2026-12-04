@@ -65,6 +65,40 @@ export function predictYield(bedFeet: number, yieldPer100BedFeet: number): numbe
   return (bedFeet / 100) * yieldPer100BedFeet;
 }
 
+/**
+ * A typed expected harvest wins. A blank or zero yield uses the catalogue rate
+ * and the planting's bed length, so older rows saved as 0 still forecast.
+ */
+export function resolvedPredictedYield(planting: {
+  predictedYield: number;
+  yieldPer100BedFeet: number;
+  bedLengthM?: number | null;
+  bedsNeeded?: number | null;
+  bedFeet?: number | null;
+}): number {
+  if (planting.predictedYield > 0) return planting.predictedYield;
+  if (!(planting.yieldPer100BedFeet > 0)) return 0;
+  const beds = Math.max(1, planting.bedsNeeded ?? 1);
+  let feet = 0;
+  if (planting.bedLengthM != null && planting.bedLengthM > 0) {
+    feet = toFeet(planting.bedLengthM, "m") * beds;
+  } else if (planting.bedFeet != null && planting.bedFeet > 0) {
+    feet = planting.bedFeet;
+  }
+  if (!(feet > 0)) return 0;
+  return predictYield(feet, planting.yieldPer100BedFeet);
+}
+
+/** Short button titles pick up the same crop · variety wording as the automatic tasks. */
+export function taskTitleWithCrop(title: string, cropName: string, cultivar: string): string {
+  const trimmed = title.trim();
+  if (!cropName.trim()) return trimmed;
+  const name = `${ukCropName(cropName)} · ${cultivar}`.replace(/\s·\s*$/, "").trim();
+  if (trimmed === "Weed") return `Weed ${name}`;
+  if (trimmed === "Prepare the bed") return `Prepare the bed for ${name}`;
+  return trimmed;
+}
+
 export function bedFeetOf(
   beds: { length: number; unit: Unit }[],
 ): number {

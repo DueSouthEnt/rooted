@@ -248,6 +248,27 @@
   outline-offset: -2px;
 }
 
+.bed-span {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  z-index: 1;
+  pointer-events: none;
+  border-radius: 4px;
+}
+
+.bed-span-free {
+  background: #8fbf7a;
+}
+
+.bed-span-busy {
+  background: #f3c9cf;
+}
+
+.bed-span-short {
+  background: #f3cfc3;
+}
+
 .leaflet-div-icon.bed-index span {
   display: inline-flex;
   min-width: 1.4rem;

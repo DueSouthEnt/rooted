@@ -51,6 +51,7 @@ import type { MapTiles } from "@/lib/veg/map-tiles";
 import type { FrostContext } from "@/lib/veg/queries";
 import { availabilityFor, type BedOccupancy, type BedSlot } from "@/lib/veg/planting-form";
 import type { BlockType, Unit } from "@/lib/veg/types";
+import { crossWidthLabel, crossWidthToMetres, crossWidthToStored, displayCrossWidth } from "@/lib/veg/units";
 import type { BlockView, CropView, FarmAreaView, PlantingView, TaskView } from "@/lib/veg/views";
 import { cn } from "@/lib/veg/utils";
 
@@ -1182,8 +1183,8 @@ export function SatelliteFarm({
     void commitFields({
       unit: "m",
       bedLength: patch.bedLength != null ? toMetres(patch.bedLength, displayUnit) : toMetres(block.bedLength, block.unit),
-      bedWidth: patch.bedWidth != null ? toMetres(patch.bedWidth, displayUnit) : toMetres(block.bedWidth, block.unit),
-      pathWidth: patch.pathWidth != null ? toMetres(patch.pathWidth, displayUnit) : toMetres(block.pathWidth, block.unit),
+      bedWidth: patch.bedWidth != null ? crossWidthToMetres(patch.bedWidth, displayUnit) : toMetres(block.bedWidth, block.unit),
+      pathWidth: patch.pathWidth != null ? crossWidthToMetres(patch.pathWidth, displayUnit) : toMetres(block.pathWidth, block.unit),
       bedCount: patch.bedCount,
       spanLengthM: patch.spanLengthM != null ? toMetres(patch.spanLengthM, displayUnit) : undefined,
     });
@@ -1637,9 +1638,9 @@ export function SatelliteFarm({
             ))}
           </div>
           <div className="grid grid-cols-3 gap-2">
-            <NumberField label="Bed length" testId="setup-length" value={setup.bedLength} onChange={(bedLength) => setSetup({ ...setup, bedLength })} />
-            <NumberField label="Bed width" testId="setup-width" value={setup.bedWidth} onChange={(bedWidth) => setSetup({ ...setup, bedWidth })} />
-            <NumberField label="Path width" testId="setup-path" value={setup.pathWidth} onChange={(pathWidth) => setSetup({ ...setup, pathWidth })} />
+            <NumberField label={`Bed length (${displayUnit})`} testId="setup-length" value={setup.bedLength} onChange={(bedLength) => setSetup({ ...setup, bedLength })} />
+            <NumberField label={`Bed width (${crossWidthLabel(displayUnit)})`} testId="setup-width" value={round1(displayCrossWidth(setup.bedWidth, setup.unit))} onChange={(bedWidth) => setSetup({ ...setup, bedWidth: crossWidthToStored(bedWidth, setup.unit) })} />
+            <NumberField label={`Path width (${crossWidthLabel(displayUnit)})`} testId="setup-path" value={round1(displayCrossWidth(setup.pathWidth, setup.unit))} onChange={(pathWidth) => setSetup({ ...setup, pathWidth: crossWidthToStored(pathWidth, setup.unit) })} />
           </div>
           <NumberField
             label="Rotation (degrees)"
@@ -1740,24 +1741,26 @@ export function SatelliteFarm({
               </Button>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">Shown in {displayUnit === "m" ? "metres" : "feet"}. Saved in metres.</p>
+          <p className="text-xs text-muted-foreground">
+            Length in {displayUnit === "m" ? "metres" : "feet"}. Bed and path widths in {displayUnit === "m" ? "centimetres" : "inches"}. Saved in metres.
+          </p>
           <div className="grid grid-cols-3 gap-2">
             <NumberField
-              label="Bed length"
+              label={`Bed length (${displayUnit})`}
               testId="block-bed-length"
               value={round1(displayLength(shown.bedLength, shown.unit, displayUnit))}
               onChange={(bedLength) => void commitMeasured({ bedLength, spanLengthM: bedLength })}
             />
             <NumberField
-              label="Bed width"
+              label={`Bed width (${crossWidthLabel(displayUnit)})`}
               testId="block-bed-width"
-              value={round1(displayLength(shown.bedWidth, shown.unit, displayUnit))}
+              value={round1(displayCrossWidth(displayLength(shown.bedWidth, shown.unit, displayUnit), displayUnit))}
               onChange={(bedWidth) => void commitMeasured({ bedWidth })}
             />
             <NumberField
-              label="Path width"
+              label={`Path width (${crossWidthLabel(displayUnit)})`}
               testId="block-path-width"
-              value={round1(displayLength(shown.pathWidth, shown.unit, displayUnit))}
+              value={round1(displayCrossWidth(displayLength(shown.pathWidth, shown.unit, displayUnit), displayUnit))}
               onChange={(pathWidth) => void commitMeasured({ pathWidth })}
             />
           </div>

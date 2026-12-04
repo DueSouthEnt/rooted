@@ -45,13 +45,16 @@ describe.skipIf(!chrome || !live)("year plan drag highlight", () => {
     }
     const mid = await page.evaluate(() => {
       const rows = [...document.querySelectorAll<HTMLElement>("[data-bed-id]")];
-      const free = rows.filter((row) => row.classList.contains("bed-free"));
-      const busy = rows.filter((row) => row.classList.contains("bed-busy"));
-      const colour = free[0] ? getComputedStyle(free[0]).backgroundColor : "";
+      const free = rows.filter((row) => row.dataset.dropFit === "free");
+      const busy = rows.filter((row) => row.dataset.dropFit === "busy");
+      const mark = free[0]?.querySelector<HTMLElement>("[data-testid='bed-span-highlight']");
+      const colour = mark ? getComputedStyle(mark).backgroundColor : "";
+      const width = mark ? Number.parseFloat(mark.style.width) : 0;
       return {
         free: free.length,
         busy: busy.length,
         colour,
+        width,
         renders: rows.map((row) => row.getAttribute("data-renders")),
       };
     });
@@ -60,6 +63,8 @@ describe.skipIf(!chrome || !live)("year plan drag highlight", () => {
     await browser.close();
 
     expect(mid.free + mid.busy).toBe(1);
+    expect(mid.width).toBeGreaterThan(0);
+    expect(mid.width).toBeLessThan(98);
     expect(mid.renders).toEqual(before);
   }, 40_000);
 
@@ -87,7 +92,7 @@ describe.skipIf(!chrome || !live)("year plan drag highlight", () => {
     await page.mouse.down();
     await page.mouse.move(from.x + 180, from.y + 10, { steps: 6 });
     const targetId = await page.evaluate(() => {
-      const row = document.querySelector<HTMLElement>(".bed-row.bed-free");
+      const row = document.querySelector<HTMLElement>("[data-drop-fit='free']");
       return row?.dataset.bedId ?? null;
     });
     if (!targetId) throw new Error("No free bed lit up");
@@ -124,9 +129,9 @@ describe.skipIf(!chrome || !live)("year plan drag highlight", () => {
     await page.mouse.move(barBox.x + Math.min(80, barBox.width / 3), barBox.y + barBox.height / 2);
     await page.mouse.down();
     await page.mouse.move(barBox.x + 40, barBox.y + barBox.height + 24, { steps: 6 });
-    await page.waitForSelector(".bed-row.bed-free", { timeout: 3000 });
+    await page.waitForSelector("[data-drop-fit='free']", { timeout: 3000 });
     const nextId = await page.evaluate((current) => {
-      const row = [...document.querySelectorAll<HTMLElement>(".bed-row.bed-free")].find((item) => item.dataset.bedId !== current);
+      const row = [...document.querySelectorAll<HTMLElement>("[data-drop-fit='free']")].find((item) => item.dataset.bedId !== current);
       return row?.dataset.bedId ?? null;
     }, targetId);
     if (!nextId) throw new Error("No other free bed while moving the bar");
@@ -204,7 +209,7 @@ describe.skipIf(!chrome || !live)("year plan drag highlight", () => {
     await page.mouse.move(from.x + 20, from.y + 16);
     await page.mouse.down();
     await page.mouse.move(from.x + 160, from.y + 8, { steps: 5 });
-    const targetId = await page.$eval(".bed-row.bed-free", (node) => (node as HTMLElement).dataset.bedId ?? "");
+    const targetId = await page.$eval("[data-drop-fit='free']", (node) => (node as HTMLElement).dataset.bedId ?? "");
     const target = await page.$(`[data-bed-id="${targetId}"]`);
     const to = await target?.boundingBox();
     if (!to) throw new Error("No free bed");
@@ -265,7 +270,7 @@ describe.skipIf(!chrome || !live)("year plan drag highlight", () => {
     await page.mouse.move(from.x + 30, from.y + 16);
     await page.mouse.down();
     await page.mouse.move(from.x + 200, from.y + 10, { steps: 6 });
-    const targetId = await page.$eval(".bed-row.bed-free", (node) => (node as HTMLElement).dataset.bedId ?? "");
+    const targetId = await page.$eval("[data-drop-fit='free']", (node) => (node as HTMLElement).dataset.bedId ?? "");
     const target = await page.$(`[data-bed-id="${targetId}"]`);
     const to = await target?.boundingBox();
     if (!to) throw new Error("No free bed for the succession");

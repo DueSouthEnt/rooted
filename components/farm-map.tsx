@@ -28,7 +28,7 @@ import {
   type LngLat,
 } from "@/lib/geo";
 import type { BedPlantRecord, BedRecord, BlockRecord, CropRecord, FarmRecord } from "@/lib/records";
-import { formatLength, type Units } from "@/lib/units";
+import { formatLength, lengthDisplayToM, lengthMToDisplay, lengthUnitLabel, widthCmToDisplay, widthDisplayToCm, widthUnitLabel, type Units } from "@/lib/units";
 
 type Mode = "move" | "pan" | "outline" | "bed" | "block";
 
@@ -660,35 +660,35 @@ export function FarmMap({
             A run of parallel beds with a path between each. The drag fills the rectangle. You can change the widths afterwards.
           </p>
           <label className="text-sm">
-            Bed length (m)
+            Bed length ({lengthUnitLabel(units)})
             <input
               type="number"
               min={1}
               step={0.5}
-              value={blockLength}
-              onChange={(event) => setBlockLength(Number(event.target.value))}
+              value={lengthMToDisplay(blockLength, units)}
+              onChange={(event) => setBlockLength(lengthDisplayToM(Number(event.target.value), units))}
               className="mt-1 h-11 w-full rounded-lg border border-input bg-background px-3"
             />
           </label>
           <label className="text-sm">
-            Bed width (cm)
+            Bed width ({widthUnitLabel(units)})
             <input
               type="number"
-              min={20}
+              min={units === "imperial" ? 8 : 20}
               step={1}
-              value={blockWidth}
-              onChange={(event) => setBlockWidth(Number(event.target.value))}
+              value={widthCmToDisplay(blockWidth, units)}
+              onChange={(event) => setBlockWidth(widthDisplayToCm(Number(event.target.value), units))}
               className="mt-1 h-11 w-full rounded-lg border border-input bg-background px-3"
             />
           </label>
           <label className="text-sm">
-            Path width (cm)
+            Path width ({widthUnitLabel(units)})
             <input
               type="number"
               min={0}
               step={1}
-              value={blockPath}
-              onChange={(event) => setBlockPath(Number(event.target.value))}
+              value={widthCmToDisplay(blockPath, units)}
+              onChange={(event) => setBlockPath(widthDisplayToCm(Number(event.target.value), units))}
               className="mt-1 h-11 w-full rounded-lg border border-input bg-background px-3"
             />
           </label>
@@ -721,7 +721,7 @@ export function FarmMap({
             ? "Drag across the ground for one bed. Then set the angle and keep it."
             : mode === "block"
               ? blockDraft
-                ? `${blockDraft.count} beds, ${blockDraft.bedLengthM.toFixed(1)} m long, about ${formatSquareMetres(blockDraft.areaM2)}. Release to keep them.`
+                ? `${blockDraft.count} beds, ${lengthMToDisplay(blockDraft.bedLengthM, units)} ${lengthUnitLabel(units)} long, about ${formatSquareMetres(blockDraft.areaM2)}. Release to keep them.`
                 : "Drag a rectangle. Beds pack across the short way, paths between them, numbered along the edge."
               : "Drag the map. Tap a flower, then a bed — or drag the flower onto it."}
         {boundaryArea > 0 ? ` Outline about ${formatSquareMetres(boundaryArea)}.` : ""}
@@ -756,7 +756,7 @@ export function FarmMap({
                     >
                       {block.name}
                       <span className="block text-xs text-muted-foreground">
-                        {block.bed_count} beds · {formatSquareMetres(block.bed_length_m * (block.bed_count * (block.bed_width_cm / 100) + Math.max(0, block.bed_count - 1) * (block.path_width_cm / 100)))}
+                        {block.bed_count} beds · {widthCmToDisplay(block.bed_width_cm, units)} {widthUnitLabel(units)} wide · {formatSquareMetres(block.bed_length_m * (block.bed_count * (block.bed_width_cm / 100) + Math.max(0, block.bed_count - 1) * (block.path_width_cm / 100)))}
                       </span>
                     </button>
                   </li>
@@ -774,6 +774,7 @@ export function FarmMap({
         {activeBlock ? (
           <BlockPanel
             farmId={farm.id}
+            units={units}
             block={activeBlock}
             onRotatePreview={(degrees) => {
               cancelAnimationFrame(spinFrame.current);
@@ -846,7 +847,7 @@ export function FarmMap({
             />
           </label>
           <p className="text-sm sm:col-span-2">
-            {draft.lengthM.toFixed(2)} m by {draft.widthM.toFixed(2)} m · {formatSquareMetres(draftArea)}
+            {lengthMToDisplay(draft.lengthM, units)} {lengthUnitLabel(units)} by {widthCmToDisplay(draft.widthM * 100, units)} {widthUnitLabel(units)} · {formatSquareMetres(draftArea)}
           </p>
           <div className="flex gap-2 sm:col-span-2">
             <button type="button" disabled={busy} onClick={() => void keepBed()} className="h-11 rounded-full bg-primary px-4 text-sm text-primary-foreground">
@@ -890,7 +891,7 @@ export function FarmMap({
           {blocks.map((block) => (
             <li key={block.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2">
               <button type="button" className="text-left" onClick={() => setSelectedBlock(block.id)}>
-                <strong>{block.name}</strong> · {block.bed_count} beds · {block.bed_length_m.toFixed(1)} m by {block.bed_width_cm} cm
+                <strong>{block.name}</strong> · {block.bed_count} beds · {lengthMToDisplay(block.bed_length_m, units)} {lengthUnitLabel(units)} by {widthCmToDisplay(block.bed_width_cm, units)} {widthUnitLabel(units)}
               </button>
             </li>
           ))}

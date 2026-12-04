@@ -305,14 +305,30 @@ export class FarmMemory {
   }
 
   async flush(supabase: Awaited<ReturnType<typeof createClient>>) {
-    for (const op of this.ops) {
+    const ops = this.ops;
+    for (let i = 0; i < ops.length; ) {
+      const op = ops[i];
       if (op.type === "insert") {
+        const batch = [op];
+        let j = i + 1;
+        while (j < ops.length) {
+          const next = ops[j];
+          if (next.type !== "insert" || next.table !== op.table) break;
+          batch.push(next);
+          j += 1;
+        }
         const def = this.defs.get(op.table)!;
-        const payload = toSnake(def, op.row, this.farmId);
-        if (op.table === "veg_crops" || op.table === "veg_companions") payload.farm_id = this.farmId;
-        const { error } = await supabase.from(op.table).insert(payload);
+        const payloads = batch.map((item) => {
+          const payload = toSnake(def, item.row, this.farmId);
+          if (op.table === "veg_crops" || op.table === "veg_companions") payload.farm_id = this.farmId;
+          return payload;
+        });
+        const { error } = await supabase.from(op.table).insert(payloads);
         if (error) throw new Error(error.message);
-      } else if (op.type === "update") {
+        i = j;
+        continue;
+      }
+      if (op.type === "update") {
         const def = this.defs.get(op.table)!;
         const payload = toSnake(def, op.patch, null);
         delete payload.id;
@@ -344,6 +360,7 @@ export class FarmMemory {
         });
         if (error) throw new Error(error.message);
       }
+      i += 1;
     }
   }
 }

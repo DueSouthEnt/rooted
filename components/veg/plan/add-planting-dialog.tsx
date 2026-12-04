@@ -19,6 +19,7 @@ import { cropMatchesQuery, plantingTitle, ukCropName } from "@/lib/veg/crop-name
 import { adviceForPlacement, type AdvicePlanting, type BedRef, type CompanionRule } from "@/lib/veg/advice";
 import { AdviceList } from "@/components/veg/plan/advice-list";
 import { composePlantingDates, plantCountPhrase, type HarvestWindowUnit } from "@/lib/veg/planting-form";
+import { taskTitleWithCrop } from "@/lib/veg/planning";
 import { repeatIntervalDays } from "@/lib/veg/repeat";
 import type { PlantingMethod } from "@/lib/veg/types";
 import type { CropView, PlantingView, TaskView } from "@/lib/veg/views";
@@ -262,7 +263,7 @@ export function AddPlantingDialog({
       notes,
       successionCount: editing ? 1 : successionCount,
       customTasks: taskRows.map((task) => ({
-        title: task.title,
+        title: taskTitleWithCrop(task.title, selected.name, selected.cultivar),
         dueDate: task.dueDate,
         taskType: task.taskType,
         repeatEveryDays: task.repeat ? repeatIntervalDays(task.every, task.unit) : null,
@@ -461,7 +462,19 @@ export function AddPlantingDialog({
           {method === "transplanted" ? (
             <div data-testid="nursery-fields" className="grid gap-3 sm:grid-cols-2">
               <Field label="Sow date (in nursery)" hint="The day the seed goes into trays or modules.">
-                <Input data-testid="nursery-sow" type="date" value={nurserySow} onChange={(event) => pickDate(event, (value) => { setNurserySow(value); setManualField(null); })} />
+                <Input
+                  data-testid="nursery-sow"
+                  type="date"
+                  value={nurserySow}
+                  onChange={(event) => {
+                    const value = asCalendarDate(event.currentTarget.value);
+                    if (!value) return;
+                    setNurserySow(value);
+                    setManualField(null);
+                    const input = event.currentTarget;
+                    window.setTimeout(() => input.blur(), 0);
+                  }}
+                />
               </Field>
               <Field label="Weeks in the nursery" hint="The transplant date is this many weeks after sowing. You can still change that date.">
                 <Input
@@ -484,6 +497,7 @@ export function AddPlantingDialog({
               hint={method === "transplanted" ? "Worked out from the sow date plus the weeks in the nursery. Change it if the plants go out on another day." : "The day the seed goes into the bed."}
             >
               <Input
+                key={`field-${manualField ?? dates?.fieldPlantingDate ?? fieldDate}`}
                 data-testid="field-date"
                 type="date"
                 value={dates?.fieldPlantingDate ?? fieldDate}
@@ -499,7 +513,7 @@ export function AddPlantingDialog({
               <Input type="number" value={daysToMaturity} onChange={(event) => { setDaysToMaturity(Number(event.target.value)); setManualFirst(null); }} />
             </Field>
             <Field label="First harvest" hint={dates ? `Worked out as ${formatMedium(dates.computedFirstHarvest)}` : undefined}>
-              <Input data-testid="first-harvest" type="date" value={dates?.firstHarvestDate ?? ""} onChange={(event) => pickDate(event, setManualFirst)} />
+              <Input key={`first-${manualFirst ?? dates?.firstHarvestDate ?? ""}`} data-testid="first-harvest" type="date" value={dates?.firstHarvestDate ?? ""} onChange={(event) => pickDate(event, setManualFirst)} />
             </Field>
             <Field label="Harvest window" hint="How many weeks you keep picking. The next succession is ready as this one ends.">
               <div className="flex flex-wrap items-center gap-2" data-testid="harvest-weeks">
@@ -533,7 +547,7 @@ export function AddPlantingDialog({
               </div>
             </Field>
             <Field label="End of harvest">
-              <Input data-testid="last-harvest" type="date" value={dates?.lastHarvestDate ?? ""} onChange={(event) => pickDate(event, setManualLast)} />
+              <Input key={`last-${manualLast ?? dates?.lastHarvestDate ?? ""}`} data-testid="last-harvest" type="date" value={dates?.lastHarvestDate ?? ""} onChange={(event) => pickDate(event, setManualLast)} />
             </Field>
           </div>
           {warnings.length > 0 ? (
@@ -631,14 +645,14 @@ export function AddPlantingDialog({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setTaskRows([...taskRows, { title: "Prepare the bed", dueDate: dates ? addDaysISO(dates.fieldPlantingDate, -7) : today, taskType: "prep_bed", ...emptyRepeat(dates?.lastHarvestDate ?? "") }])}
+                onClick={() => setTaskRows([...taskRows, { title: taskTitleWithCrop("Prepare the bed", selected?.name ?? "", selected?.cultivar ?? ""), dueDate: dates ? addDaysISO(dates.fieldPlantingDate, -7) : today, taskType: "prep_bed", ...emptyRepeat(dates?.lastHarvestDate ?? "") }])}
               >
                 <Plus /> Bed prep
               </Button>
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setTaskRows([...taskRows, { title: "Weed", dueDate: dates ? addDaysISO(dates.fieldPlantingDate, 14) : today, taskType: "weeding", ...emptyRepeat(dates?.lastHarvestDate ?? "") }])}
+                onClick={() => setTaskRows([...taskRows, { title: taskTitleWithCrop("Weed", selected?.name ?? "", selected?.cultivar ?? ""), dueDate: dates ? addDaysISO(dates.fieldPlantingDate, 14) : today, taskType: "weeding", ...emptyRepeat(dates?.lastHarvestDate ?? "") }])}
               >
                 <Plus /> Weeding
               </Button>

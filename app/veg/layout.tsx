@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { SectionBlocked } from "@/components/section-blocked";
+import { PaletteFrame } from "@/components/veg/palette-switch";
 import { AppShell } from "@/components/veg/shell";
 import { SeasonSwitcher } from "@/components/veg/season-switcher";
 import { Toaster } from "@/components/veg/ui/sonner";
@@ -22,7 +23,7 @@ export default async function VegLayout({ children }: { children: React.ReactNod
     return <SectionBlocked section="veg" enabled={profile.enabledSections} displayName={profile.displayName} />;
   }
   return (
-    <div data-palette="spruce" className="min-h-full text-foreground">
+    <PaletteFrame>
       <Suspense fallback={<div className="min-h-screen bg-background" />}>
         <AppShell
           enabledSections={profile.enabledSections}
@@ -36,6 +37,6 @@ export default async function VegLayout({ children }: { children: React.ReactNod
         </AppShell>
       </Suspense>
       <Toaster position="top-center" />
-    </div>
+    </PaletteFrame>
   );
 }

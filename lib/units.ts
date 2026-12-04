@@ -53,3 +53,34 @@ export function metresFromCm(cm: number): number {
 export function feetFromCm(cm: number): number {
   return Math.round((cm / 30.48) * 10) / 10;
 }
+
+const CM_PER_INCH = 2.54;
+
+/** Bed and path widths: whole inches in imperial, centimetres in metric. Length stays feet or metres. */
+export function widthCmToDisplay(cm: number, units: Units): number {
+  if (units === "metric") return cm;
+  return Math.round(cm / CM_PER_INCH);
+}
+
+export function widthDisplayToCm(shown: number, units: Units): number {
+  if (units === "metric") return Math.round(shown);
+  return Math.max(0, Math.round(shown * CM_PER_INCH));
+}
+
+export function widthUnitLabel(units: Units): "cm" | "in" {
+  return units === "metric" ? "cm" : "in";
+}
+
+export function lengthMToDisplay(metres: number, units: Units): number {
+  if (units === "metric") return Math.round(metres * 10) / 10;
+  return Math.round((metres / 0.3048) * 10) / 10;
+}
+
+export function lengthDisplayToM(shown: number, units: Units): number {
+  if (units === "metric") return shown;
+  return shown * 0.3048;
+}
+
+export function lengthUnitLabel(units: Units): "m" | "ft" {
+  return units === "metric" ? "m" : "ft";
+}
