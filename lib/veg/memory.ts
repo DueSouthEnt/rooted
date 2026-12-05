@@ -306,6 +306,8 @@ export class FarmMemory {
 
   async flush(supabase: Awaited<ReturnType<typeof createClient>>) {
     const ops = this.ops;
+    const committed: { table: string; ids: string[] }[] = [];
+    try {
     for (let i = 0; i < ops.length; ) {
       const op = ops[i];
       if (op.type === "insert") {
@@ -323,8 +325,10 @@ export class FarmMemory {
           if (op.table === "veg_crops" || op.table === "veg_companions") payload.farm_id = this.farmId;
           return payload;
         });
-        const { error } = await supabase.from(op.table).insert(payloads);
+        const { error } = await supabase.from(op.table).insert(payloads, { defaultToNull: false });
         if (error) throw new Error(error.message);
+        const ids = batch.map((item) => String(item.row.id ?? "")).filter((id) => id && id !== "undefined");
+        if (ids.length) committed.push({ table: op.table, ids });
         i = j;
         continue;
       }
@@ -362,6 +366,12 @@ export class FarmMemory {
       }
       i += 1;
     }
+    } catch (error) {
+      for (const batch of committed.reverse()) {
+        await supabase.from(batch.table).delete().in("id", batch.ids).eq("farm_id", this.farmId);
+      }
+      throw error;
+    }
   }
 }
 
@@ -392,8 +402,22 @@ export async function usingFarm<T>(fn: () => T | Promise<T>): Promise<Awaited<T>
   active = opened;
   try {
     const result = await fn();
-    await opened.flush(supabase);
+    if (result && typeof result === "object" && "ok" in result && (result as { ok: boolean }).ok === false) {
+      return result;
+    }
+    try {
+      await opened.flush(supabase);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "";
+      const friendly = /not-null|null value/i.test(detail)
+        ? "The planting was not saved, so nothing was kept. Try again."
+        : detail || "The planting was not saved, so nothing was kept. Try again.";
+      return { ok: false, error: friendly } as Awaited<T>;
+    }
     return result;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "";
+    return { ok: false, error: detail || "The planting was not saved, so nothing was kept. Try again." } as Awaited<T>;
   } finally {
     active = null;
   }

@@ -32,9 +32,12 @@ import {
   blockOutsideOutline,
   convexRingsOverlap,
   deltaMetres,
+  bedCountForSpan,
   displayLength,
   fromMetres,
   layoutBeds,
+  MAX_BEDS_IN_BLOCK,
+  MIN_BED_DRAW_ZOOM,
   offsetLatLng,
   pickMapShape,
   rectangleRing,
@@ -71,6 +74,7 @@ type Preview = {
   rotation: number;
   bedCount: number;
   clipped: boolean;
+  oversized: boolean;
 };
 
 type Geom = {
@@ -204,6 +208,11 @@ function previewFromDrag(start: LatLng, end: LatLng, setup: Setup): Preview | nu
   const spanWidthM = Math.abs(local.acrossM);
   if (spanLengthM < 0.8 || spanWidthM < 0.4) return null;
   const center = offsetLatLng(start, ...pair(rotateMetres(along / 2, local.acrossM / 2, setup.rotation)));
+  const count = bedCountForSpan(spanWidthM, toMetres(setup.bedWidth, setup.unit), toMetres(setup.pathWidth, setup.unit));
+  const clipped = requested > spanLengthM + 0.05;
+  if (count > MAX_BEDS_IN_BLOCK) {
+    return { center, spanLengthM, spanWidthM, rotation: setup.rotation, bedCount: count, clipped, oversized: true };
+  }
   const layout = layoutBeds({
     spanLengthM,
     spanWidthM,
@@ -212,7 +221,7 @@ function previewFromDrag(start: LatLng, end: LatLng, setup: Setup): Preview | nu
     pathWidth: setup.pathWidth,
     unit: setup.unit,
   });
-  return { center, spanLengthM, spanWidthM, rotation: setup.rotation, bedCount: layout.bedCount, clipped: layout.clipped };
+  return { center, spanLengthM, spanWidthM, rotation: setup.rotation, bedCount: layout.bedCount, clipped: layout.clipped, oversized: false };
 }
 
 function pair(point: { eastM: number; northM: number }): [number, number] {
@@ -469,6 +478,7 @@ export function SatelliteFarm({
         });
       };
       const finishDrag = () => {
+        document.body.classList.remove("is-map-drag");
         const drag = dragRef.current;
         dragRef.current = null;
         if (!drag) return;
@@ -477,7 +487,10 @@ export function SatelliteFarm({
         if (currentMode === "pan") map?.dragging.enable();
         if (drag.kind === "pan") return;
         if (drag.kind === "draw") {
-          if (drag.latest && drag.latest.bedCount > 0) apiRef.current.commitDrawn(drag.latest);
+          if (drag.latest && drag.latest.oversized) {
+            setPreview(null);
+            setError(`That's ${drag.latest.bedCount.toLocaleString("en-GB")} beds. Zoom in and draw the field. A block stops at ${MAX_BEDS_IN_BLOCK}.`);
+          } else if (drag.latest && drag.latest.bedCount > 0) apiRef.current.commitDrawn(drag.latest);
           else setPreview(null);
           return;
         }
@@ -565,7 +578,8 @@ export function SatelliteFarm({
           drag.moved = true;
           return;
         }
-        if (event.type === "touchmove" && event.cancelable) event.preventDefault();
+        if (event.cancelable) event.preventDefault();
+        window.getSelection()?.removeAllRanges();
         const here = eventPoint(event);
         if (here) publishMove(here);
       };
@@ -589,6 +603,14 @@ export function SatelliteFarm({
         if (current.mode !== "block" || dragRef.current) return;
         const target = event.originalEvent.target as HTMLElement | null;
         if (target?.closest(".leaflet-marker-icon, .resize-handle")) return;
+        event.originalEvent.preventDefault();
+        window.getSelection()?.removeAllRanges();
+        if ((map?.getZoom() ?? 0) < MIN_BED_DRAW_ZOOM) {
+          setError("Zoom in to draw beds. At this scale a drag covers the whole parish.");
+          return;
+        }
+        setError(null);
+        document.body.classList.add("is-map-drag");
         map?.dragging.disable();
         dragRef.current = { kind: "draw", start: toPoint(event.latlng), moved: false, latest: null };
       });
@@ -704,6 +726,7 @@ export function SatelliteFarm({
           ring.map((point) => [point.latitude, point.longitude]),
           { color: CLAY, weight: selected ? 3 : 1.5, fillColor: PATH, fillOpacity: 0.92, interactive: false },
         ).addTo(layer);
+        if (bedCountForSpan(spanWidthM, toMetres(spec.bedWidth, spec.unit), toMetres(spec.pathWidth, spec.unit)) > MAX_BEDS_IN_BLOCK) return;
         const layout = layoutBeds({ spanLengthM, spanWidthM, ...spec });
         const pitchPoint = offsetLatLng(center, ...pair(rotateMetres(0, layout.bedWidthM + layout.pathWidthM, rotation)));
         const pitchPx = map.latLngToContainerPoint([center.latitude, center.longitude]).distanceTo(
@@ -1310,7 +1333,7 @@ export function SatelliteFarm({
   }
 
   return (
-    <div className="farm-map relative -mx-4 -my-6 h-[calc(100dvh-4.25rem)] overflow-hidden bg-[#d7c4a8] lg:-mx-8 lg:-my-8">
+    <div className="farm-map relative -mx-4 -my-6 h-[calc(100dvh-4.25rem)] overflow-hidden bg-[#d7c4a8] select-none lg:-mx-8 lg:-my-8">
       <div ref={mapEl} data-testid="farm-map" className="absolute inset-0 touch-none" />
 
       <div className="pointer-events-none absolute inset-x-0 top-3 z-[500] flex justify-center px-3">
@@ -1348,9 +1371,9 @@ export function SatelliteFarm({
           data-testid="bed-preview"
           className="absolute top-16 left-1/2 z-[500] -translate-x-1/2 rounded-full bg-soil px-3 py-1.5 text-xs text-[#f6efe4] shadow"
         >
-          {preview.bedCount} bed{preview.bedCount === 1 ? "" : "s"} fit ·{" "}
-          {fromMetres(preview.spanLengthM, setup.unit).toFixed(1)} × {fromMetres(preview.spanWidthM, setup.unit).toFixed(1)} {setup.unit}
-          {preview.clipped ? " · shorter than the bed length you set" : ""}
+          {preview.oversized
+            ? `${preview.bedCount.toLocaleString("en-GB")} beds is too many. Zoom in and draw the field.`
+            : `${preview.bedCount} bed${preview.bedCount === 1 ? "" : "s"} fit · ${fromMetres(preview.spanLengthM, setup.unit).toFixed(1)} × ${fromMetres(preview.spanWidthM, setup.unit).toFixed(1)} ${setup.unit}${preview.clipped ? " · shorter than the bed length you set" : ""}`}
         </div>
       ) : null}
 

@@ -678,7 +678,7 @@ export function AddPlantingDialog({
           <Field label="Notes">
             <Textarea value={notes} onChange={(event) => setNotes(event.target.value)} />
           </Field>
-          {error ? <p className="text-sm text-warning-foreground">{error}</p> : null}
+          {error ? <p role="alert" className="text-sm font-medium text-destructive">{error}</p> : null}
           <Button type="button" data-testid="save-planting" disabled={busy} onClick={() => void save()}>
             Save planting
           </Button>

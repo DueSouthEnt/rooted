@@ -199,9 +199,18 @@
 }
 
 .is-dragging,
-.is-dragging * {
+.is-dragging *,
+body.is-map-drag,
+body.is-map-drag * {
   user-select: none;
   -webkit-user-select: none;
+}
+
+.farm-map input,
+.farm-map textarea,
+.farm-map select {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 [data-bed-id].bed-free {

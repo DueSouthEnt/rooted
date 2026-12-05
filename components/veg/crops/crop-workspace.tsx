@@ -119,7 +119,7 @@ export function CropWorkspace({
     ...crops.map((crop) => ukCropName(crop.name)),
     "Swede", "Aubergine", "Broad bean", "Mangetout", "Sweetcorn", "Pumpkin", "Leek", "Potato",
     "Cabbage", "Parsnip", "Celery", "Asparagus", "Rhubarb", "Strawberry", "Pak choi", "Shallot",
-    "Brussels sprout", "Cauliflower", "Turnip",
+    "Brussels sprouts", "Cauliflower", "Turnip",
   ])].sort();
 
   function open(crop?: CropView) {

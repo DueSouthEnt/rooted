@@ -115,7 +115,7 @@ async function OverviewContent() {
               <Link href="/veg/plan" className="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground">
                 Add planting
               </Link>
-              <Link href="/tasks?add=1" className="rounded-lg border bg-card px-3 py-2 text-sm">
+              <Link href="/veg/tasks?add=1" className="rounded-lg border bg-card px-3 py-2 text-sm">
                 Add task
               </Link>
             </div>
