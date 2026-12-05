@@ -41,6 +41,31 @@ export function formatDimension(value: number, unit: Unit): string {
   return base;
 }
 
+/** Inches when lengths are in feet, centimetres when lengths are in metres. */
+export function crossWidthLabel(unit: Unit): "in" | "cm" {
+  return unit === "ft" ? "in" : "cm";
+}
+
+/** A stored length (feet or metres) shown as a bed or path width. */
+export function displayCrossWidth(value: number, unit: Unit): number {
+  const shown = unit === "ft" ? value * 12 : value * 100;
+  return roundTo(shown, 1);
+}
+
+/** Inches or centimetres typed on screen, back in the length unit used for storage. */
+export function crossWidthToStored(shown: number, unit: Unit): number {
+  return unit === "ft" ? shown / 12 : shown / 100;
+}
+
+/** Inches or centimetres converted straight to metres, for rows saved in metres. */
+export function crossWidthToMetres(shown: number, unit: Unit): number {
+  return unit === "ft" ? (shown / 12) * 0.3048 : shown / 100;
+}
+
+export function formatCrossWidth(value: number, unit: Unit): string {
+  return `${formatNumber(displayCrossWidth(value, unit), 1)} ${crossWidthLabel(unit)}`;
+}
+
 export function unitWord(unit: Unit, plural = true): string {
   if (unit === "m") return plural ? "metres" : "metre";
   return plural ? "feet" : "foot";

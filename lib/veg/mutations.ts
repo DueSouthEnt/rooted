@@ -6,6 +6,7 @@ import {
   convexRingsOverlap,
   fromMetres,
   layoutBeds,
+  MAX_BEDS_IN_BLOCK,
   rectangleRing,
   ringAreaM2,
   spanWidthForCount,
@@ -167,6 +168,7 @@ function writeTasks(
           dueDate: draft.dueDate,
           status: "open",
           notes: "",
+          manuallyEdited: 0,
           completedAt: null,
           createdAt: now,
           updatedAt: now,
@@ -887,6 +889,12 @@ export function saveMapBlock(input: {
     unit: input.unit,
   });
   if (layout.bedCount < 1) return { ok: false, error: "That patch is narrower than one bed." };
+  if (layout.bedCount > MAX_BEDS_IN_BLOCK) {
+    return {
+      ok: false,
+      error: `That's ${layout.bedCount.toLocaleString("en-GB")} beds. Zoom in and draw the field. A block stops at ${MAX_BEDS_IN_BLOCK}.`,
+    };
+  }
   const db = getDb();
   const id = input.id || crypto.randomUUID();
   const existingBeds = input.id
@@ -1273,6 +1281,7 @@ export function saveQuickPlanting(input: {
           dueDate: draft.dueDate,
           status: "open",
           notes: "",
+          manuallyEdited: 0,
           completedAt: null,
           createdAt: now,
           updatedAt: now,

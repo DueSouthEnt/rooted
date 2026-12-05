@@ -27,7 +27,7 @@ import { Textarea } from "@/components/veg/ui/textarea";
 import { BLOCK_TYPE_LABEL } from "@/lib/veg/labels";
 import { plantingPhase, textOn } from "@/lib/veg/planning";
 import type { BlockType, Unit } from "@/lib/veg/types";
-import { formatDimension, formatNumber, summarizeBeds, toFeet } from "@/lib/veg/units";
+import { crossWidthLabel, crossWidthToStored, displayCrossWidth, formatCrossWidth, formatDimension, formatNumber, summarizeBeds, toFeet } from "@/lib/veg/units";
 import type { BlockView, PlantingView } from "@/lib/veg/views";
 import { cn } from "@/lib/veg/utils";
 
@@ -67,7 +67,7 @@ export function FarmWorkspace({
 }) {
   const [selectedBed, setSelectedBed] = useState<string | null>(blocks[0]?.beds[0]?.id ?? null);
   const [blockDraft, setBlockDraft] = useState<BlockDraft | null>(null);
-  const [bedEdit, setBedEdit] = useState<{ id: string; label: string; length: number; width: number } | null>(null);
+  const [bedEdit, setBedEdit] = useState<{ id: string; label: string; length: number; width: number; unit: Unit } | null>(null);
   const [pending, startTransition] = useTransition();
   const summary = summarizeBeds(blocks);
   const longest = Math.max(
@@ -143,7 +143,7 @@ export function FarmWorkspace({
                   <p className="mt-1 text-sm text-muted-foreground">
                     {block.beds.length} beds · {formatNumber(metrics.bedFeet, 0)} bed-ft · {formatNumber(metrics.areaSqFt, 0)} ft²
                     {" · "}
-                    {formatDimension(block.bedWidth, block.unit)} wide · {formatDimension(block.pathWidth, block.unit)} paths
+                    {formatCrossWidth(block.bedWidth, block.unit)} wide · {formatCrossWidth(block.pathWidth, block.unit)} paths
                   </p>
                   {block.notes ? <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{block.notes}</p> : null}
                 </div>
@@ -261,7 +261,7 @@ export function FarmWorkspace({
                 <span className="ml-2 text-base text-muted-foreground">{selected.block.name}</span>
               </h2>
               <p className="mt-1 text-sm text-muted-foreground num">
-                {formatDimension(selected.bed.length, selected.block.unit)} long · {formatDimension(selected.bed.width, selected.block.unit)} wide
+                {formatDimension(selected.bed.length, selected.block.unit)} long · {formatCrossWidth(selected.bed.width, selected.block.unit)} wide
               </p>
             </div>
             <div className="flex gap-2">
@@ -274,6 +274,7 @@ export function FarmWorkspace({
                     label: selected.bed.label,
                     length: selected.bed.length,
                     width: selected.bed.width,
+                    unit: selected.block.unit,
                   })
                 }
               >
@@ -357,11 +358,11 @@ export function FarmWorkspace({
                 <Field label="Bed length" hint={blockDraft.unit === "ft" ? "Along the row" : "Along the row, in metres"}>
                   <Input type="number" min={0.1} step="0.1" className="num" value={blockDraft.bedLength} onChange={(event) => setBlockDraft({ ...blockDraft, bedLength: Number(event.target.value) })} />
                 </Field>
-                <Field label="Bed width" hint="2.5 ft is a 30-inch bed">
-                  <Input type="number" min={0.1} step="0.1" className="num" value={blockDraft.bedWidth} onChange={(event) => setBlockDraft({ ...blockDraft, bedWidth: Number(event.target.value) })} />
+                <Field label={`Bed width (${crossWidthLabel(blockDraft.unit)})`} hint={blockDraft.unit === "ft" ? "30 in is a standard bed" : "75 cm is a standard bed"}>
+                  <Input type="number" min={1} step="0.5" className="num" value={displayCrossWidth(blockDraft.bedWidth, blockDraft.unit)} onChange={(event) => setBlockDraft({ ...blockDraft, bedWidth: crossWidthToStored(Number(event.target.value), blockDraft.unit) })} />
                 </Field>
-                <Field label="Path width">
-                  <Input type="number" min={0} step="0.1" className="num" value={blockDraft.pathWidth} onChange={(event) => setBlockDraft({ ...blockDraft, pathWidth: Number(event.target.value) })} />
+                <Field label={`Path width (${crossWidthLabel(blockDraft.unit)})`}>
+                  <Input type="number" min={0} step="0.5" className="num" value={displayCrossWidth(blockDraft.pathWidth, blockDraft.unit)} onChange={(event) => setBlockDraft({ ...blockDraft, pathWidth: crossWidthToStored(Number(event.target.value), blockDraft.unit) })} />
                 </Field>
               </div>
               <Field label="Notes">
@@ -386,7 +387,7 @@ export function FarmWorkspace({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Edit bed</DialogTitle>
-            <DialogDescription>Length and width stay in the block&apos;s unit.</DialogDescription>
+            <DialogDescription>Length stays in feet or metres. Width is inches or centimetres.</DialogDescription>
           </DialogHeader>
           {bedEdit ? (
             <form
@@ -394,7 +395,7 @@ export function FarmWorkspace({
               onSubmit={(event) => {
                 event.preventDefault();
                 const draft = bedEdit;
-                run(() => saveBedAction(draft), "Bed updated.");
+                run(() => saveBedAction({ id: draft.id, label: draft.label, length: draft.length, width: draft.width }), "Bed updated.");
               }}
             >
               <Field label="Label">
@@ -404,8 +405,8 @@ export function FarmWorkspace({
                 <Field label="Length">
                   <Input type="number" min={0.1} step="0.1" className="num" value={bedEdit.length} onChange={(event) => setBedEdit({ ...bedEdit, length: Number(event.target.value) })} />
                 </Field>
-                <Field label="Width">
-                  <Input type="number" min={0.1} step="0.1" className="num" value={bedEdit.width} onChange={(event) => setBedEdit({ ...bedEdit, width: Number(event.target.value) })} />
+                <Field label={`Width (${crossWidthLabel(bedEdit.unit)})`}>
+                  <Input type="number" min={1} step="0.5" className="num" value={displayCrossWidth(bedEdit.width, bedEdit.unit)} onChange={(event) => setBedEdit({ ...bedEdit, width: crossWidthToStored(Number(event.target.value), bedEdit.unit) })} />
                 </Field>
               </div>
               <DialogFooter>

@@ -9,7 +9,7 @@ import { addPlanting, assignMany, assignPlantingBeds, clearPlantingBed, shiftPla
 import { diffDays, formatDateShort } from "@/lib/dates";
 import type { Flower } from "@/lib/flower";
 import { assignedBeds, bedsEmptyInMonth, bedWeekUtilisation, consecutiveBeds, freeBedIds, longestOpenGap } from "@/lib/occupancy";
-import { frostMarker, shiftDates, yearBars, type FlowerWindow, type PlantingDates, type SowSuggestion } from "@/lib/schedule";
+import { clampBar, frostMarker, shiftDates, yearBars, type FlowerWindow, type PlantingDates, type SowSuggestion } from "@/lib/schedule";
 import { placeSuccessionSeries } from "@/lib/succession";
 import { clearTextSelection, createYearDrag, endYearDrag, holdText, moveYearDrag, type BedFit, type YearDrag } from "@/lib/year-drag";
 import type { SitePlan } from "@/lib/tasks";
@@ -111,11 +111,11 @@ export function YearTimeline({
       const free = new Set(freeBedIds(rows, bedIds, planting.fieldDate, end, planting.id.startsWith("sow:") ? undefined : planting.id));
       const fits = new Map<string, BedFit>();
       for (const bedId of bedIds) fits.set(bedId, free.has(bedId) ? "free" : "busy");
-      dragPaint.current = { ...createYearDrag(fits), series };
+      dragPaint.current = { ...createYearDrag(fits, clampBar(planting.fieldDate, end, season)), series };
       holdText(shellRef.current, true);
       clearTextSelection();
     },
-    [bedIds, plantingFor, rows, seriesFor],
+    [bedIds, plantingFor, rows, season, seriesFor],
   );
 
   const hoverDrag = useCallback(
@@ -567,7 +567,7 @@ const BedRow = memo(function BedRow({
           </span>
         ))}
       </div>
-      <div className="relative min-h-8">
+      <div data-bed-track className="relative min-h-8">
         {plantings.map((planting) => (
           <Bar
             key={planting.id}

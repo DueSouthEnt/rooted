@@ -145,7 +145,7 @@ export function PlanWorkspace({
                       <div className="flex justify-end gap-2">
                         {placed ? null : (
                           <Link
-                            href={`/timeline?group=bed&place=${planting.id}`}
+                            href={`/veg/timeline?group=bed&place=${planting.id}`}
                             className="text-sm text-primary underline-offset-2 hover:underline"
                             onClick={(event) => event.stopPropagation()}
                           >

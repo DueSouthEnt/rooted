@@ -1,53 +1,49 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { createContext, useContext, useLayoutEffect, useState } from "react";
+import { PALETTE_STORAGE_KEY, PALETTES, normalizePalette, type PaletteId } from "@/lib/veg/palette";
 import { cn } from "@/lib/veg/utils";
 
-export const PALETTES = [
-  { id: "sapphire", label: "Sapphire" },
-  { id: "sage", label: "Sage" },
-  { id: "spruce", label: "Spruce" },
-  { id: "earth", label: "Earth" },
-] as const;
+const PaletteContext = createContext<{
+  palette: PaletteId;
+  choose: (palette: PaletteId) => void;
+} | null>(null);
 
-export type PaletteId = (typeof PALETTES)[number]["id"];
-
-const STORAGE_KEY = "sprout-palette";
-
-/** Older saved names from the first palette set. */
-const LEGACY: Record<string, PaletteId> = {
-  meadow: "sapphire",
-  hedgerow: "spruce",
-  earth: "earth",
-  sapphire: "sapphire",
-  sage: "sage",
-  spruce: "spruce",
-};
-
-export function normalizePalette(value: string | null | undefined): PaletteId {
-  if (!value) return "spruce";
-  return LEGACY[value] ?? "spruce";
-}
-
-function currentPalette(): PaletteId {
-  return normalizePalette(document.documentElement.dataset.palette);
-}
-
-export function applyPalette(palette: PaletteId) {
-  document.documentElement.dataset.palette = palette;
+function readSavedPalette(): PaletteId {
   try {
-    localStorage.setItem(STORAGE_KEY, palette);
+    return normalizePalette(localStorage.getItem(PALETTE_STORAGE_KEY));
   } catch {
-    // The choice still applies for this visit.
+    return "spruce";
   }
 }
 
-export function PaletteSwitch() {
+export function PaletteFrame({ children }: { children: React.ReactNode }) {
   const [palette, setPalette] = useState<PaletteId>("spruce");
-
-  useEffect(() => {
-    setPalette(currentPalette());
+  useLayoutEffect(() => {
+    // Saved in the browser. Applied before paint so the page is not stuck on the default.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPalette(readSavedPalette());
   }, []);
+  function choose(next: PaletteId) {
+    setPalette(next);
+    try {
+      localStorage.setItem(PALETTE_STORAGE_KEY, next);
+    } catch {
+      // The colour still changes for this visit.
+    }
+  }
+  return (
+    <PaletteContext.Provider value={{ palette, choose }}>
+      <div data-palette={palette} className="min-h-full text-foreground">
+        {children}
+      </div>
+    </PaletteContext.Provider>
+  );
+}
+
+export function PaletteSwitch() {
+  const paletteState = useContext(PaletteContext);
+  const palette = paletteState?.palette ?? "spruce";
 
   return (
     <div className="grid gap-1.5" data-testid="palette-switch">
@@ -61,10 +57,7 @@ export function PaletteSwitch() {
               type="button"
               data-testid={`palette-${option.id}`}
               aria-pressed={active}
-              onClick={() => {
-                applyPalette(option.id);
-                setPalette(option.id);
-              }}
+              onClick={() => paletteState?.choose(option.id)}
               className={cn(
                 "rounded-md px-1 py-1.5 text-[11px] leading-none",
                 active

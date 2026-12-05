@@ -168,7 +168,9 @@ export function YearTimeline({
   function beginDrag(plantingId: string) {
     dragId.current = plantingId;
     endYearDrag(dragPaint.current, gridRef.current);
-    dragPaint.current = createYearDrag(fitsFor(plantingId));
+    const planting = rowsRef.current.find((item) => item.id === plantingId);
+    const span = planting ? clampBar(planting.fieldPlantingDate, planting.lastHarvestDate, season) : null;
+    dragPaint.current = createYearDrag(fitsFor(plantingId), span);
     holdText(shellRef.current, true);
     clearTextSelection();
   }
@@ -365,7 +367,7 @@ export function YearTimeline({
         <p data-testid="assign-message" className="rounded-lg bg-warning px-3 py-2 text-sm text-warning-foreground">{message}</p>
       ) : null}
       <AdviceList notices={notices} />
-      <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
+      <div className="grid gap-4 lg:grid-cols-[188px_minmax(0,1fr)]">
         <aside
           ref={listRef}
           className="rounded-xl border bg-card p-3"
@@ -412,7 +414,7 @@ export function YearTimeline({
           </ul>
         </aside>
         <div ref={gridRef} className="overflow-x-auto rounded-xl border bg-card">
-          <div className="min-w-[880px]">
+          <div className="min-w-[1100px]">
             <div className="grid grid-cols-[180px_minmax(0,1fr)] border-b">
               <div className="px-3 py-2 text-xs text-muted-foreground"> </div>
               <div>
@@ -423,9 +425,9 @@ export function YearTimeline({
                     </div>
                   ))}
                 </div>
-                <div className="relative h-4 border-t">
-                  {weeks.filter((_, index) => index % 2 === 0).map((week) => (
-                    <span key={week.left} className="absolute top-0 text-[10px] text-muted-foreground" style={{ left: `${week.left}%` }}>
+                <div className="relative h-4 border-t" data-testid="week-labels">
+                  {weeks.map((week) => (
+                    <span key={week.left} className="absolute top-0 text-[9px] text-muted-foreground tabular-nums" style={{ left: `${week.left}%` }}>
                       {week.label}
                     </span>
                   ))}
@@ -433,6 +435,14 @@ export function YearTimeline({
               </div>
             </div>
             <div className="relative">
+              {weeks.map((week) => (
+                <div
+                  key={week.left}
+                  data-testid="week-line"
+                  className="pointer-events-none absolute top-0 bottom-0 z-[6] w-px bg-foreground/15"
+                  style={{ left: `calc(180px + (100% - 180px) * ${week.left / 100})` }}
+                />
+              ))}
               {todayLeft != null ? (
                 <div className="pointer-events-none absolute top-0 bottom-0 z-10 w-px bg-primary" style={{ left: `calc(180px + (100% - 180px) * ${todayLeft / 100})` }} data-testid="today-line" />
               ) : null}
@@ -784,7 +794,7 @@ function BedRows({
                   </ul>
                   <BedHistory bedId={bed.id} season={season} spans={spans} years={rotationYears} />
                 </div>
-                <div className="relative min-h-9">
+                <div data-bed-track className="relative min-h-9">
                   {rows.map((planting) => (
                     <Bar key={planting.id} planting={planting} season={season} warning={warningFor(planting)} onEdit={onEdit} onDragStart={onDragStart} onDragMove={onDragMove} onDrop={onDrop} onShift={onShift} onDragEnd={onDragEnd} />
                   ))}

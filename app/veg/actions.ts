@@ -237,11 +237,11 @@ export async function saveQuickPlantingAction(input: Parameters<typeof saveQuick
   const step = Math.max(1, diffDays(first.lastHarvestDate, first.firstHarvestDate) + 1);
   const offsets = successionOffsets(count, step);
   const groupId = crypto.randomUUID();
-  let last: Awaited<ReturnType<typeof saveQuickPlanting>> = { ok: false, error: "No successions were saved." };
-  for (let index = 0; index < offsets.length; index += 1) {
-    const shift = offsets[index];
-    last = await usingFarm(() =>
-      saveQuickPlanting({
+  const result = await usingFarm(() => {
+    let last: ReturnType<typeof saveQuickPlanting> = { ok: false, error: "No successions were saved." };
+    for (let index = 0; index < offsets.length; index += 1) {
+      const shift = offsets[index];
+      last = saveQuickPlanting({
         ...rest,
         id: undefined,
         fieldDate: addDaysISO(first.fieldPlantingDate, shift),
@@ -253,12 +253,13 @@ export async function saveQuickPlantingAction(input: Parameters<typeof saveQuick
         successionIndex: index + 1,
         successionCount: count,
         notes: [rest.notes.trim(), `Succession ${index + 1} of ${count}`].filter(Boolean).join("\n"),
-      }),
-    );
-    if (!last.ok) return last;
-  }
-  refresh();
-  return last;
+      });
+      if (!last.ok) return last;
+    }
+    return last;
+  });
+  if (result.ok) refresh();
+  return result;
 }
 
 export async function importSproutHistoryAction() {
