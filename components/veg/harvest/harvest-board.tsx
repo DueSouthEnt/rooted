@@ -7,7 +7,7 @@ import { PageHeader, Stat } from "@/components/veg/page-header";
 import { Button } from "@/components/veg/ui/button";
 import { ukCropName } from "@/lib/veg/crop-names";
 import { addDaysISO, formatLong, formatMedium, formatWeekRange, startOfWeekMonday } from "@/lib/veg/dates";
-import { combineHarvestLines, weeklyHarvest } from "@/lib/veg/planning";
+import { combineHarvestLines, resolvedPredictedYield, weeklyHarvest } from "@/lib/veg/planning";
 import { formatNumber } from "@/lib/veg/units";
 import type { PlantingView } from "@/lib/veg/views";
 
@@ -30,6 +30,7 @@ export function HarvestBoard({
       weeklyHarvest(
         plantings.map((planting) => ({
           ...planting,
+          predictedYield: resolvedPredictedYield(planting),
           bedLabels: planting.beds.map((bed) => bed.label).join(", "),
         })),
       ),

@@ -75,6 +75,21 @@ export function layoutBeds(input: {
   return { bedCount, bedLengthM: lengthM, bedWidthM, pathWidthM, clipped, usedWidthM, beds };
 }
 
+/**
+ * Below this Leaflet zoom a drag covers a parish, not a bed block.
+ * Zoom 17 is a few hundred metres across a laptop screen.
+ */
+export const MIN_BED_DRAW_ZOOM = 17;
+
+/** One block on a small market garden. Past this, the drag is too wide to save. */
+export const MAX_BEDS_IN_BLOCK = 80;
+
+export function bedCountForSpan(spanWidthM: number, bedWidthM: number, pathWidthM: number): number {
+  if (bedWidthM <= 0 || spanWidthM + 1e-6 < bedWidthM) return 0;
+  const pitch = bedWidthM + Math.max(0, pathWidthM);
+  return Math.floor((spanWidthM + Math.max(0, pathWidthM)) / pitch + 1e-6);
+}
+
 /** Width needed so a block holds exactly `count` beds. */
 export function spanWidthForCount(count: number, bedWidth: number, pathWidth: number, unit: LayoutUnit): number {
   const bedWidthM = toMetres(bedWidth, unit);

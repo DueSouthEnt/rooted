@@ -5,16 +5,19 @@ import { useRouter } from "next/navigation";
 import { deleteBedBlock, duplicateBedBlock, updateBedBlock } from "@/lib/actions";
 import { packedSpanM } from "@/lib/blocks";
 import { formatSquareMetres } from "@/lib/geo";
+import { lengthMToDisplay, lengthUnitLabel, widthCmToDisplay, widthDisplayToCm, widthUnitLabel, type Units } from "@/lib/units";
 import type { BlockRecord } from "@/lib/records";
 
 export function BlockPanel({
   farmId,
   block,
+  units,
   onRotatePreview,
   onRotateCommit,
 }: {
   farmId: string;
   block: BlockRecord;
+  units: Units;
   onRotatePreview?: (degrees: number) => void;
   onRotateCommit?: (degrees: number) => void;
 }) {
@@ -59,22 +62,38 @@ export function BlockPanel({
       </label>
       <p className="font-heading text-3xl">{formatSquareMetres(area)}</p>
       <p className="text-sm text-muted-foreground">
-        {block.bed_length_m.toFixed(1)} m long · {span.toFixed(1)} m across · {block.bed_count} beds
+        {lengthMToDisplay(block.bed_length_m, units)} {lengthUnitLabel(units)} long · {lengthMToDisplay(span, units)} {lengthUnitLabel(units)} across · {block.bed_count} beds
       </p>
       <Stepper
         label="Bed width"
-        value={block.bed_width_cm}
-        unit="cm"
-        onMinus={() => void patch({ bedWidthCm: Math.max(20, block.bed_width_cm - 5) })}
-        onPlus={() => void patch({ bedWidthCm: Math.min(400, block.bed_width_cm + 5) })}
+        value={widthCmToDisplay(block.bed_width_cm, units)}
+        unit={widthUnitLabel(units)}
+        onMinus={() =>
+          void patch({
+            bedWidthCm: Math.max(20, widthDisplayToCm(widthCmToDisplay(block.bed_width_cm, units) - (units === "imperial" ? 1 : 5), units)),
+          })
+        }
+        onPlus={() =>
+          void patch({
+            bedWidthCm: Math.min(400, widthDisplayToCm(widthCmToDisplay(block.bed_width_cm, units) + (units === "imperial" ? 1 : 5), units)),
+          })
+        }
         disabled={busy}
       />
       <Stepper
         label="Path width"
-        value={block.path_width_cm}
-        unit="cm"
-        onMinus={() => void patch({ pathWidthCm: Math.max(0, block.path_width_cm - 5) })}
-        onPlus={() => void patch({ pathWidthCm: Math.min(300, block.path_width_cm + 5) })}
+        value={widthCmToDisplay(block.path_width_cm, units)}
+        unit={widthUnitLabel(units)}
+        onMinus={() =>
+          void patch({
+            pathWidthCm: Math.max(0, widthDisplayToCm(widthCmToDisplay(block.path_width_cm, units) - (units === "imperial" ? 1 : 5), units)),
+          })
+        }
+        onPlus={() =>
+          void patch({
+            pathWidthCm: Math.min(300, widthDisplayToCm(widthCmToDisplay(block.path_width_cm, units) + (units === "imperial" ? 1 : 5), units)),
+          })
+        }
         disabled={busy}
       />
       <Stepper

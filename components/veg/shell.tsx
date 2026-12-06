@@ -89,9 +89,9 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
+    <div className="min-h-screen lg:grid lg:grid-cols-[200px_minmax(0,1fr)]">
       <div className="sidebar-soil hidden border-r border-sidebar-border bg-sidebar lg:block">
-        <aside className="sticky top-0 flex h-screen flex-col px-4 py-5 text-sidebar-foreground">
+        <aside className="sticky top-0 flex h-screen flex-col px-3 py-5 text-sidebar-foreground">
           <Brand />
           <div className="mt-8 flex-1">
             <NavLinks />

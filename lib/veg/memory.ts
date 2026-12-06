@@ -305,14 +305,34 @@ export class FarmMemory {
   }
 
   async flush(supabase: Awaited<ReturnType<typeof createClient>>) {
-    for (const op of this.ops) {
+    const ops = this.ops;
+    const committed: { table: string; ids: string[] }[] = [];
+    try {
+    for (let i = 0; i < ops.length; ) {
+      const op = ops[i];
       if (op.type === "insert") {
+        const batch = [op];
+        let j = i + 1;
+        while (j < ops.length) {
+          const next = ops[j];
+          if (next.type !== "insert" || next.table !== op.table) break;
+          batch.push(next);
+          j += 1;
+        }
         const def = this.defs.get(op.table)!;
-        const payload = toSnake(def, op.row, this.farmId);
-        if (op.table === "veg_crops" || op.table === "veg_companions") payload.farm_id = this.farmId;
-        const { error } = await supabase.from(op.table).insert(payload);
+        const payloads = batch.map((item) => {
+          const payload = toSnake(def, item.row, this.farmId);
+          if (op.table === "veg_crops" || op.table === "veg_companions") payload.farm_id = this.farmId;
+          return payload;
+        });
+        const { error } = await supabase.from(op.table).insert(payloads, { defaultToNull: false });
         if (error) throw new Error(error.message);
-      } else if (op.type === "update") {
+        const ids = batch.map((item) => String(item.row.id ?? "")).filter((id) => id && id !== "undefined");
+        if (ids.length) committed.push({ table: op.table, ids });
+        i = j;
+        continue;
+      }
+      if (op.type === "update") {
         const def = this.defs.get(op.table)!;
         const payload = toSnake(def, op.patch, null);
         delete payload.id;
@@ -344,6 +364,13 @@ export class FarmMemory {
         });
         if (error) throw new Error(error.message);
       }
+      i += 1;
+    }
+    } catch (error) {
+      for (const batch of committed.reverse()) {
+        await supabase.from(batch.table).delete().in("id", batch.ids).eq("farm_id", this.farmId);
+      }
+      throw error;
     }
   }
 }
@@ -375,8 +402,22 @@ export async function usingFarm<T>(fn: () => T | Promise<T>): Promise<Awaited<T>
   active = opened;
   try {
     const result = await fn();
-    await opened.flush(supabase);
+    if (result && typeof result === "object" && "ok" in result && (result as { ok: boolean }).ok === false) {
+      return result;
+    }
+    try {
+      await opened.flush(supabase);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "";
+      const friendly = /not-null|null value/i.test(detail)
+        ? "The planting was not saved, so nothing was kept. Try again."
+        : detail || "The planting was not saved, so nothing was kept. Try again.";
+      return { ok: false, error: friendly } as Awaited<T>;
+    }
     return result;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "";
+    return { ok: false, error: detail || "The planting was not saved, so nothing was kept. Try again." } as Awaited<T>;
   } finally {
     active = null;
   }

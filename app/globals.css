@@ -199,9 +199,18 @@
 }
 
 .is-dragging,
-.is-dragging * {
+.is-dragging *,
+body.is-map-drag,
+body.is-map-drag * {
   user-select: none;
   -webkit-user-select: none;
+}
+
+.farm-map input,
+.farm-map textarea,
+.farm-map select {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 [data-bed-id].bed-free {
@@ -246,6 +255,27 @@
 .bed-row.bed-preview {
   outline: 2px dashed #3f5c49;
   outline-offset: -2px;
+}
+
+.bed-span {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  z-index: 1;
+  pointer-events: none;
+  border-radius: 4px;
+}
+
+.bed-span-free {
+  background: #8fbf7a;
+}
+
+.bed-span-busy {
+  background: #f3c9cf;
+}
+
+.bed-span-short {
+  background: #f3cfc3;
 }
 
 .leaflet-div-icon.bed-index span {

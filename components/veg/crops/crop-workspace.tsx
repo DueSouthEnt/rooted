@@ -88,13 +88,11 @@ export function CropWorkspace({
   const [category, setCategory] = useState("All");
   const [family, setFamily] = useState("All");
   const [frost, setFrost] = useState("All");
-  const [supplier, setSupplier] = useState("All");
   const [month, setMonth] = useState("All");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [pending, startTransition] = useTransition();
   const categories = ["All", ...new Set(crops.map((crop) => crop.category))];
   const families = ["All", ...new Set(crops.map((crop) => crop.family).filter((value): value is string => Boolean(value)))];
-  const suppliers = ["All", ...new Set(crops.map((crop) => crop.supplier).filter((value): value is string => Boolean(value)))];
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const monthNumber = month === "All" ? null : Number(month);
@@ -102,7 +100,6 @@ export function CropWorkspace({
       const matchesCategory = category === "All" || crop.category === category;
       const matchesFamily = family === "All" || crop.family === family;
       const matchesFrost = frost === "All" || crop.frostTolerance === frost;
-      const matchesSupplier = supplier === "All" || crop.supplier === supplier;
       const windows = [
         [crop.sowIndoorsStart, crop.sowIndoorsEnd],
         [crop.sowOutdoorsStart, crop.sowOutdoorsEnd],
@@ -113,16 +110,16 @@ export function CropWorkspace({
         windows.some(([start, end]) => start && end && monthNumber >= start && monthNumber <= end);
       const matchesQuery =
         !needle ||
-        cropMatchesQuery(crop.name, `${crop.cultivar} ${crop.category} ${crop.family ?? ""} ${crop.supplier ?? ""}`, needle);
-      return matchesCategory && matchesFamily && matchesFrost && matchesSupplier && matchesMonth && matchesQuery;
+        cropMatchesQuery(crop.name, `${crop.cultivar} ${crop.category} ${crop.family ?? ""}`, needle);
+      return matchesCategory && matchesFamily && matchesFrost && matchesMonth && matchesQuery;
     });
-  }, [category, crops, family, frost, month, query, supplier]);
+  }, [category, crops, family, frost, month, query]);
 
   const cropOptions = [...new Set([
     ...crops.map((crop) => ukCropName(crop.name)),
     "Swede", "Aubergine", "Broad bean", "Mangetout", "Sweetcorn", "Pumpkin", "Leek", "Potato",
     "Cabbage", "Parsnip", "Celery", "Asparagus", "Rhubarb", "Strawberry", "Pak choi", "Shallot",
-    "Brussels sprout", "Cauliflower", "Turnip",
+    "Brussels sprouts", "Cauliflower", "Turnip",
   ])].sort();
 
   function open(crop?: CropView) {
@@ -200,9 +197,6 @@ export function CropWorkspace({
             <option value="half_hardy">Half-hardy</option>
             <option value="hardy">Hardy</option>
           </select>
-          <select className={controlClass} aria-label="Supplier" value={supplier} onChange={(event) => setSupplier(event.target.value)}>
-            {suppliers.map((item) => <option key={item}>{item}</option>)}
-          </select>
           <select className={controlClass} aria-label="Sowing month" value={month} onChange={(event) => setMonth(event.target.value)}>
             <option value="All">Any sowing month</option>
             {["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"].map((name, index) => (
@@ -264,7 +258,6 @@ export function CropWorkspace({
                         </span>
                         <span className="block text-xs text-muted-foreground">
                           {crop.cultivar} · {crop.family ?? crop.category}
-                          {crop.supplier ? ` · ${crop.supplier}` : ""}
                         </span>
                       </span>
                     </Link>

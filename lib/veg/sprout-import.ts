@@ -373,6 +373,7 @@ export function importSproutHistory(): ActionResult<{ beds: number; plantings: n
             dueDate: draft.dueDate,
             status: "open",
             notes: "",
+            manuallyEdited: 0,
             completedAt: null,
             createdAt: now,
             updatedAt: now,

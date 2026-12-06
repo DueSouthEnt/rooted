@@ -115,7 +115,7 @@ async function OverviewContent() {
               <Link href="/veg/plan" className="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground">
                 Add planting
               </Link>
-              <Link href="/tasks?add=1" className="rounded-lg border bg-card px-3 py-2 text-sm">
+              <Link href="/veg/tasks?add=1" className="rounded-lg border bg-card px-3 py-2 text-sm">
                 Add task
               </Link>
             </div>
@@ -205,7 +205,7 @@ async function OverviewContent() {
                 No plantings for {season} yet. Add the first one on the year plan.
               </p>
             ) : unassigned.length > 0 ? (
-              <Link href="/timeline?group=bed" className="mt-2 inline-block text-sm text-primary underline-offset-2 hover:underline">
+              <Link href="/veg/timeline?group=bed" className="mt-2 inline-block text-sm text-primary underline-offset-2 hover:underline">
                 {unassigned.length} planting{unassigned.length === 1 ? "" : "s"} still need a bed
               </Link>
             ) : (

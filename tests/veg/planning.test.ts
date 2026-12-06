@@ -10,8 +10,10 @@ import {
   plantingPhase,
   predictYield,
   rangesOverlap,
+  resolvedPredictedYield,
   schedulePlanting,
   tasksForPlanting,
+  taskTitleWithCrop,
   weeklyHarvest,
 } from "@/lib/veg/planning";
 import { CROPS } from "@/lib/veg/catalog";
@@ -181,6 +183,67 @@ describe("yield and weeks", () => {
     expect(total).toBeCloseTo(21, 6);
     expect(shares[0]?.amount).toBeCloseTo(4, 6);
     expect(shares[3]?.amount).toBeCloseTo(3, 6);
+  });
+
+  it("uses a typed yield, and the catalogue rate when the saved yield is blank", () => {
+    expect(
+      resolvedPredictedYield({
+        predictedYield: 40,
+        yieldPer100BedFeet: 90,
+        bedLengthM: 30.48,
+        bedsNeeded: 1,
+      }),
+    ).toBe(40);
+    const fromLength = resolvedPredictedYield({
+      predictedYield: 0,
+      yieldPer100BedFeet: 90,
+      bedLengthM: 30.48,
+      bedsNeeded: 1,
+      bedFeet: 0,
+    });
+    expect(fromLength).toBeCloseTo(90, 3);
+    const fromFeet = resolvedPredictedYield({
+      predictedYield: 0,
+      yieldPer100BedFeet: 90,
+      bedLengthM: null,
+      bedFeet: 50,
+    });
+    expect(fromFeet).toBeCloseTo(45, 3);
+    expect(
+      resolvedPredictedYield({
+        predictedYield: 0,
+        yieldPer100BedFeet: 0,
+        bedLengthM: 30,
+        bedsNeeded: 1,
+      }),
+    ).toBe(0);
+    const week = weeklyHarvest([
+      {
+        id: "lettuce",
+        cropName: "Lettuce",
+        cultivar: "Lettuce Oak Leaf, Red Salad Bowl",
+        color: "#8C3B2A",
+        yieldUnit: "heads",
+        predictedYield: fromLength,
+        firstHarvestDate: "2027-05-03",
+        lastHarvestDate: "2027-05-09",
+        bedLabels: "B1 · 2",
+      },
+    ]).get("2027-05-03");
+    expect(week?.[0]?.amount).toBeGreaterThan(0);
+    expect(week?.[0]?.unit).toBe("heads");
+  });
+
+  it("gives short weeding and bed-prep titles the full crop and variety", () => {
+    expect(taskTitleWithCrop("Weed", "Lettuce", "Lettuce Oak Leaf, Red Salad Bowl")).toBe(
+      "Weed Lettuce · Lettuce Oak Leaf, Red Salad Bowl",
+    );
+    expect(taskTitleWithCrop("Prepare the bed", "Lettuce", "Lettuce Oak Leaf, Red Salad Bowl")).toBe(
+      "Prepare the bed for Lettuce · Lettuce Oak Leaf, Red Salad Bowl",
+    );
+    expect(taskTitleWithCrop("Flame weed before emergence", "Lettuce", "Lettuce Oak Leaf, Red Salad Bowl")).toBe(
+      "Flame weed before emergence",
+    );
   });
 
   it("treats Monday as the start of the week", () => {
