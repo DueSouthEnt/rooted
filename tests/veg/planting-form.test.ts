@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { assignBeds, availabilityFor, basicPlantingTasks, composePlantingDates, plantCount, type BedOccupancy, type BedSlot } from "@/lib/veg/planting-form";
+import { addDaysISO } from "@/lib/veg/dates";
+import { assignBeds, availabilityFor, basicPlantingTasks, composePlantingDates, datesAfterTransplantChange, nurserySpellNote, plantCount, type BedOccupancy, type BedSlot } from "@/lib/veg/planting-form";
 
 const beds: BedSlot[] = [
   { id: "a", label: "NF-1", blockId: "north", blockName: "North Field", position: 0 },
@@ -64,6 +65,62 @@ describe("composePlantingDates", () => {
     expect(dates.fieldPlantingDate).toBe("2026-04-20");
     expect(dates.firstHarvestDate).toBe("2026-06-19");
     expect(dates.lastHarvestDate).toBe("2026-07-01");
+  });
+
+  it("moves the sow date back by the nursery weeks when the transplant date changes", () => {
+    const daysInNursery = 28;
+    const shifted = datesAfterTransplantChange({
+      transplantDate: "2026-04-15",
+      nurserySowDate: "2026-12-06",
+      daysInNursery,
+      manualSow: false,
+    });
+    expect(shifted.nurserySowDate).toBe("2026-03-18");
+    expect(shifted.manualFieldDate).toBeNull();
+    const dates = composePlantingDates({
+      method: "transplanted",
+      nurserySowDate: shifted.nurserySowDate,
+      daysInNursery,
+      fieldDate: "2026-04-15",
+      daysToMaturity: 50,
+      harvestWindow: 3,
+      harvestWindowUnit: "weeks",
+      manualFieldDate: shifted.manualFieldDate,
+      manualFirstHarvest: null,
+      manualLastHarvest: null,
+    });
+    expect(dates.nurseryStartDate).toBe("2026-03-18");
+    expect(dates.fieldPlantingDate).toBe("2026-04-15");
+    expect(dates.firstHarvestDate).toBe(addDaysISO("2026-04-15", 50));
+    expect(nurserySpellNote(dates.nurseryStartDate, dates.fieldPlantingDate)).toBeNull();
+  });
+
+  it("keeps a hand-typed sow date, and a hand-typed harvest, when the transplant date changes", () => {
+    const shifted = datesAfterTransplantChange({
+      transplantDate: "2026-04-15",
+      nurserySowDate: "2026-03-01",
+      daysInNursery: 28,
+      manualSow: true,
+    });
+    expect(shifted.nurserySowDate).toBe("2026-03-01");
+    expect(shifted.manualFieldDate).toBe("2026-04-15");
+    const dates = composePlantingDates({
+      method: "transplanted",
+      nurserySowDate: shifted.nurserySowDate,
+      daysInNursery: 28,
+      fieldDate: "2026-03-01",
+      daysToMaturity: 60,
+      harvestWindow: 14,
+      harvestWindowUnit: "days",
+      manualFieldDate: shifted.manualFieldDate,
+      manualFirstHarvest: "2026-06-01",
+      manualLastHarvest: null,
+    });
+    expect(dates.nurseryStartDate).toBe("2026-03-01");
+    expect(dates.fieldPlantingDate).toBe("2026-04-15");
+    expect(dates.firstHarvestDate).toBe("2026-06-01");
+    expect(nurserySpellNote("2026-12-06", "2027-04-15")).toMatch(/long spell in the nursery/);
+    expect(nurserySpellNote("2026-02-01", "2026-04-12")).toBeNull();
   });
 });
 

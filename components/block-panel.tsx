@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { deleteBedBlock, duplicateBedBlock, updateBedBlock } from "@/lib/actions";
-import { packedSpanM } from "@/lib/blocks";
+import { MAX_BEDS_IN_BLOCK, packedSpanM } from "@/lib/blocks";
 import { formatSquareMetres } from "@/lib/geo";
 import { lengthMToDisplay, lengthUnitLabel, widthCmToDisplay, widthDisplayToCm, widthUnitLabel, type Units } from "@/lib/units";
 import type { BlockRecord } from "@/lib/records";
@@ -101,7 +101,8 @@ export function BlockPanel({
         value={block.bed_count}
         unit=""
         onMinus={() => void patch({ count: Math.max(1, block.bed_count - 1) })}
-        onPlus={() => void patch({ count: Math.min(400, block.bed_count + 1) })}
+        onPlus={() => void patch({ count: Math.min(MAX_BEDS_IN_BLOCK, block.bed_count + 1) })}
+        plusDisabled={busy || block.bed_count >= MAX_BEDS_IN_BLOCK}
         disabled={busy}
       />
       <label className="block text-sm">
@@ -167,6 +168,7 @@ function Stepper({
   onMinus,
   onPlus,
   disabled,
+  plusDisabled = false,
 }: {
   label: string;
   value: number;
@@ -174,6 +176,7 @@ function Stepper({
   onMinus: () => void;
   onPlus: () => void;
   disabled: boolean;
+  plusDisabled?: boolean;
 }) {
   return (
     <div className="flex items-center justify-between gap-2 text-sm">
@@ -188,7 +191,7 @@ function Stepper({
         <button type="button" disabled={disabled} onClick={onMinus} className="size-9 rounded-full border border-border" aria-label={`Fewer ${label}`}>
           −
         </button>
-        <button type="button" disabled={disabled} onClick={onPlus} className="size-9 rounded-full border border-border" aria-label={`More ${label}`}>
+        <button type="button" disabled={disabled || plusDisabled} onClick={onPlus} className="size-9 rounded-full border border-border" aria-label={`More ${label}`}>
           +
         </button>
       </span>

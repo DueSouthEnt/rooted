@@ -1,4 +1,4 @@
-import { addDaysISO, parseISODate } from "@/lib/veg/dates";
+import { addDaysISO, diffDays, parseISODate } from "@/lib/veg/dates";
 import { rangesOverlap, tasksForPlanting } from "@/lib/veg/planning";
 import type { PlantingMethod, TaskDraft } from "@/lib/veg/types";
 
@@ -34,6 +34,43 @@ export type ComposedDates = {
 export function windowInDays(amount: number, unit: HarvestWindowUnit): number {
   const size = unit === "weeks" ? amount * 7 : amount;
   return Math.max(1, Math.round(size));
+}
+
+/**
+ * Longer than a usual nursery spell. Celeriac, the longest in the catalogue, is 10 weeks.
+ * Past 12 weeks the dates are probably out of step.
+ */
+export const LONG_NURSERY_DAYS = 12 * 7;
+
+export function nurserySpellNote(sowDate: string | null, transplantDate: string | null): string | null {
+  if (!sowDate || !transplantDate || !parseISODate(sowDate) || !parseISODate(transplantDate)) return null;
+  const days = diffDays(transplantDate, sowDate);
+  if (days <= LONG_NURSERY_DAYS) return null;
+  const weeks = Math.max(1, Math.round(days / 7));
+  return `That's a long spell in the nursery, about ${weeks} weeks. Most crops are planted out sooner than that.`;
+}
+
+/**
+ * Changing the transplant date moves the sow date back by the nursery weeks.
+ * A sow date the grower typed themselves stays put, and the transplant becomes the manual date.
+ * First and last harvest are left for the caller to keep or recalculate.
+ */
+export function datesAfterTransplantChange(input: {
+  transplantDate: string;
+  nurserySowDate: string;
+  daysInNursery: number;
+  manualSow: boolean;
+}): { nurserySowDate: string; manualFieldDate: string | null } {
+  if (!parseISODate(input.transplantDate)) {
+    return { nurserySowDate: input.nurserySowDate, manualFieldDate: input.transplantDate };
+  }
+  if (input.manualSow) {
+    return { nurserySowDate: input.nurserySowDate, manualFieldDate: input.transplantDate };
+  }
+  return {
+    nurserySowDate: addDaysISO(input.transplantDate, -Math.max(0, Math.round(input.daysInNursery))),
+    manualFieldDate: null,
+  };
 }
 
 /** Direct sow uses the field date. Nursery works the transplant date forward from the sow date. */

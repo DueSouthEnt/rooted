@@ -6,7 +6,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { Flower } from "@/lib/flower";
 import { isRhsRating } from "@/lib/hardiness";
-import { packedSpanM, reflowBlock } from "@/lib/blocks";
+import { blockCountError, packedSpanM, reflowBlock } from "@/lib/blocks";
 import { assignedBeds, freeBedIds, groundSpan } from "@/lib/occupancy";
 import { followFlowerOutline, sharedRoomForFlower } from "@/lib/shared-beds";
 import { successionWindows } from "@/lib/succession";
@@ -24,6 +24,10 @@ export interface ActionState {
   error?: string;
   message?: string;
   confirmEmail?: string;
+  /** The address just submitted, so a failed log-in can put it back. */
+  email?: string;
+  /** Changes on every failed attempt, including a repeat of the same address. */
+  attempt?: number;
 }
 
 function authError(message: string): string {
@@ -83,8 +87,9 @@ export async function signIn(_prev: ActionState, formData: FormData): Promise<Ac
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) {
     const lower = error.message.toLowerCase();
-    if (lower.includes("confirm")) return { error: authError(error.message), confirmEmail: email };
-    return { error: authError(error.message) };
+    const failed = { error: authError(error.message), email, attempt: Date.now() };
+    if (lower.includes("confirm")) return { ...failed, confirmEmail: email };
+    return failed;
   }
   const { data: profile } = await supabase.from("profiles").select("enabled_sections, approved").eq("id", data.user?.id ?? "").maybeSingle();
   if (profile?.approved === false) redirect("/waiting");
@@ -476,7 +481,9 @@ export async function saveBedBlock(
   },
 ) {
   const { supabase } = await requireUser();
-  if (input.count < 1 || input.count > 400) return { error: "A block needs between 1 and 400 beds." };
+  const countError = blockCountError(input.count);
+  if (countError) return { error: countError };
+  if (input.count < 1) return { error: "A block needs at least one bed." };
   const draft = reflowBlock({
     origin: input.origin,
     rotationDeg: input.rotationDeg,
@@ -566,7 +573,9 @@ export async function updateBedBlock(
   const pathWidthCm = patch.pathWidthCm ?? existing.path_width_cm;
   const bedLengthM = patch.bedLengthM ?? existing.bed_length_m;
   const rotationDeg = patch.rotationDeg ?? existing.rotation_deg;
-  if (count < 1 || count > 400 || bedWidthCm < 20 || pathWidthCm < 0 || bedLengthM < 0.4) {
+  const countError = blockCountError(count, existing.bed_count);
+  if (countError) return { error: countError };
+  if (count < 1 || bedWidthCm < 20 || pathWidthCm < 0 || bedLengthM < 0.4) {
     return { error: "Those measurements won't make a bed. Width at least 20 cm, length at least 40 cm." };
   }
   const draft = reflowBlock({

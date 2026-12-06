@@ -74,14 +74,6 @@ async function CropDetail({ params }: { params: Promise<{ id: string }> }) {
       </div>
       <CropCompanions cropId={crop.id} cropName={crop.name} family={crop.rotationFamily} rules={await listCompanions()} />
       {crop.hardinessNotes ? <p className="max-w-3xl text-sm leading-6">{crop.hardinessNotes}</p> : null}
-      {crop.sourceUrl ? (
-        <p className="text-sm">
-          Source: {crop.sourceName ?? crop.supplier}{" "}
-          <a className="text-primary underline" href={crop.sourceUrl}>
-            {crop.sourceUrl}
-          </a>
-        </p>
-      ) : null}
     </div>
   );
 }
