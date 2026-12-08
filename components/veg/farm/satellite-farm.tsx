@@ -1397,7 +1397,7 @@ export function SatelliteFarm({
           <Input
             data-testid="place-search"
             value={search.label}
-            placeholder="Bampton, or EX16 9NT"
+            placeholder="Edinburgh, or EH1 1YZ"
             onChange={(event) => setSearch({ label: event.target.value, hits: [], open: true })}
             onFocus={() => setSearch((current) => ({ ...current, open: current.hits.length > 0 }))}
           />

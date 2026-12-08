@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { bedIndexLabels, bedsInSpan, packedSpanM, previewBlock, reflowBlock } from "@/lib/blocks";
+import { bedIndexLabels, bedsInSpan, blockCountError, MAX_BEDS_IN_BLOCK, packedSpanM, previewBlock, reflowBlock } from "@/lib/blocks";
+import { MIN_BED_DRAW_ZOOM } from "@/lib/veg/bed-layout";
 import { haversineM } from "@/lib/geo";
 
 describe("bed block layout", () => {
@@ -35,6 +36,28 @@ describe("bed block layout", () => {
   it("numbers a long block the way a grower can still read it", () => {
     expect(bedIndexLabels(64)).toEqual([1, 8, 16, 24, 32, 40, 48, 56, 64]);
     expect(bedIndexLabels(4)).toEqual([1, 2, 3, 4]);
+  });
+
+  it("does not lay out a parish-sized drag, and stops a block at 80 beds", () => {
+    const count = bedsInSpan(15_000, 0.75, 0.4);
+    expect(count).toBeGreaterThan(1000);
+    expect(count).toBeGreaterThan(MAX_BEDS_IN_BLOCK);
+    expect(MIN_BED_DRAW_ZOOM).toBeGreaterThanOrEqual(17);
+    const origin: [number, number] = [-1.08, 53.96];
+    const degrees = 15_000 / (111_320 * Math.cos((origin[1] * Math.PI) / 180));
+    const draft = previewBlock(origin, [origin[0] + degrees, origin[1] + 0.002], {
+      rotationDeg: 0,
+      bedLengthM: 10,
+      bedWidthM: 0.75,
+      pathWidthM: 0.4,
+    });
+    expect(draft?.oversized).toBe(true);
+    expect(draft?.beds).toEqual([]);
+    expect(draft && draft.count).toBeGreaterThan(MAX_BEDS_IN_BLOCK);
+    expect(blockCountError(draft?.count ?? 0)).toMatch(/stops at 80/);
+    expect(blockCountError(80)).toBeNull();
+    expect(blockCountError(40, 90)).toBeNull();
+    expect(blockCountError(91, 90)).toMatch(/stops at 80/);
   });
 
   it("reflows when the path or the count changes, without moving the origin", () => {

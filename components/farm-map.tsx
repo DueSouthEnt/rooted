@@ -5,7 +5,8 @@ import "leaflet/dist/leaflet.css";
 import { useRouter } from "next/navigation";
 import { assignFlower, moveBedBlock, saveBedBlock, saveFarmBoundary, saveMappedBed, unassignFlower, updateBedBlock, updateMappedBed } from "@/lib/actions";
 import { plantCount } from "@/lib/beds";
-import { bedIndexLabels, previewBlock, projectDrag, type BlockDraft } from "@/lib/blocks";
+import { bedIndexLabels, previewBlock, projectDrag, tooManyBedsMessage, type BlockDraft } from "@/lib/blocks";
+import { MIN_BED_DRAW_ZOOM } from "@/lib/veg/bed-layout";
 import { BlockPanel } from "@/components/block-panel";
 import type { Flower } from "@/lib/flower";
 import {
@@ -31,6 +32,8 @@ import type { BedPlantRecord, BedRecord, BlockRecord, CropRecord, FarmRecord } f
 import { formatLength, lengthDisplayToM, lengthMToDisplay, lengthUnitLabel, widthCmToDisplay, widthDisplayToCm, widthUnitLabel, type Units } from "@/lib/units";
 
 type Mode = "move" | "pan" | "outline" | "bed" | "block";
+
+const ZOOM_IN_TO_DRAW = "Zoom in to draw beds. At this scale a drag covers the whole parish.";
 
 export function FarmMap({
   farm,
@@ -71,6 +74,8 @@ export function FarmMap({
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [mapReady, setMapReady] = useState(false);
+  const [zoom, setZoom] = useState(farm.latitude != null ? 18 : 6);
+  const messageRef = useRef("");
   const modeRef = useRef(mode);
   const selectedRef = useRef(selected);
   const blockSpecRef = useRef({ length: blockLength, width: blockWidth, path: blockPath, rotation: blockRotation });
@@ -81,6 +86,7 @@ export function FarmMap({
   const locals = useRef(new Map<string, { blockId: string; along: number; across: number; lengthM: number; widthM: number }>());
   const spinFrame = useRef(0);
   const skipClick = useRef(false);
+  messageRef.current = message;
   modeRef.current = mode;
   selectedRef.current = selected;
   blockSpecRef.current = { length: blockLength, width: blockWidth, path: blockPath, rotation: blockRotation };
@@ -114,6 +120,13 @@ export function FarmMap({
         { maxZoom: 19, opacity: 0.85 },
       ).addTo(map);
       drawn.current = L.layerGroup().addTo(map);
+      const rememberZoom = () => {
+        const next = map.getZoom();
+        setZoom(next);
+        if (next >= MIN_BED_DRAW_ZOOM && messageRef.current === ZOOM_IN_TO_DRAW) setMessage("");
+      };
+      map.on("zoomend", rememberZoom);
+      rememberZoom();
       map.on("click", (event) => {
         if (modeRef.current !== "outline") return;
         const next: LngLat = [event.latlng.lng, event.latlng.lat];
@@ -297,6 +310,8 @@ export function FarmMap({
       }
       event.preventDefault();
       event.stopPropagation();
+      document.body.classList.add("is-map-drag");
+      window.getSelection()?.removeAllRanges();
       const members = bed.block_id ? bedsRef.current.filter((item) => item.block_id === bed.block_id) : [bed];
       const starts = new Map<string, LngLat>();
       for (const item of members) {
@@ -307,6 +322,7 @@ export function FarmMap({
     };
     const move = (event: PointerEvent) => {
       if (!gesture) return;
+      window.getSelection()?.removeAllRanges();
       if (gesture.kind === "pan") {
         const dx = event.clientX - gesture.x;
         const dy = event.clientY - gesture.y;
@@ -348,6 +364,7 @@ export function FarmMap({
       });
     };
     const up = () => {
+      document.body.classList.remove("is-map-drag");
       const current = gesture;
       gesture = null;
       cancelAnimationFrame(frame);
@@ -396,13 +413,20 @@ export function FarmMap({
       const current = modeRef.current;
       if (current !== "bed" && current !== "block") return;
       if (event.button !== 0) return;
+      if (current === "block" && map.getZoom() < MIN_BED_DRAW_ZOOM) {
+        setMessage(ZOOM_IN_TO_DRAW);
+        return;
+      }
       start = toLngLat(event);
       pending = null;
       map.dragging.disable();
       event.preventDefault();
+      document.body.classList.add("is-map-drag");
+      window.getSelection()?.removeAllRanges();
     };
     const move = (event: MouseEvent) => {
       if (!start) return;
+      window.getSelection()?.removeAllRanges();
       const current = toLngLat(event);
       const outline = boundaryRef.current?.coordinates?.[0] ?? [];
       const outside = (ring: LngLat[]) => ringOutsideOutline(ring, outline);
@@ -423,6 +447,12 @@ export function FarmMap({
         bedWidthM: spec.width / 100,
         pathWidthM: spec.path / 100,
       });
+      if (nextBlock?.oversized) {
+        pending = null;
+        setBlockDraft(null);
+        setMessage(tooManyBedsMessage(nextBlock.count));
+        return;
+      }
       if (nextBlock && nextBlock.beds.some((bed) => outside(rectangleRing(bed)))) {
         setMessage(OUTLINE_MESSAGE);
         return;
@@ -431,6 +461,7 @@ export function FarmMap({
       setBlockDraft(pending);
     };
     const up = () => {
+      document.body.classList.remove("is-map-drag");
       const drawn = pending;
       const origin = start;
       start = null;
@@ -579,8 +610,10 @@ export function FarmMap({
   if (areas.size === 0) areas.set("Farm area", []);
   const looseBeds = beds.filter((bed) => !bed.block_id && isBedRectangle(bed.geometry));
 
+  const zoomedOut = mode === "block" && zoom < MIN_BED_DRAW_ZOOM;
+
   return (
-    <div className="space-y-3" onPointerUp={onPointerUp}>
+    <div className="farm-map space-y-3" onPointerUp={onPointerUp}>
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h1 className="font-heading text-4xl">Farm map</h1>
@@ -714,16 +747,18 @@ export function FarmMap({
         </form>
       ) : null}
 
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-muted-foreground" data-testid="map-hint">
         {mode === "outline"
           ? "Tap each corner of the land. Then close the outline."
           : mode === "bed"
             ? "Drag across the ground for one bed. Then set the angle and keep it."
-            : mode === "block"
-              ? blockDraft
-                ? `${blockDraft.count} beds, ${lengthMToDisplay(blockDraft.bedLengthM, units)} ${lengthUnitLabel(units)} long, about ${formatSquareMetres(blockDraft.areaM2)}. Release to keep them.`
-                : "Drag a rectangle. Beds pack across the short way, paths between them, numbered along the edge."
-              : "Drag the map. Tap a flower, then a bed — or drag the flower onto it."}
+            : zoomedOut
+              ? ZOOM_IN_TO_DRAW
+              : mode === "block"
+                ? blockDraft
+                  ? `${blockDraft.count} beds, ${lengthMToDisplay(blockDraft.bedLengthM, units)} ${lengthUnitLabel(units)} long, about ${formatSquareMetres(blockDraft.areaM2)}. Release to keep them.`
+                  : "Drag a rectangle. Beds pack across the short way, paths between them, numbered along the edge."
+                : "Drag the map. Tap a flower, then a bed — or drag the flower onto it."}
         {boundaryArea > 0 ? ` Outline about ${formatSquareMetres(boundaryArea)}.` : ""}
       </p>
 
@@ -769,7 +804,7 @@ export function FarmMap({
           ) : null}
         </aside>
         <div className="overflow-hidden rounded-2xl border border-border shadow-sm">
-          <div ref={node} className="z-0 h-[68dvh] min-h-80 w-full touch-none" />
+          <div ref={node} data-testid="flower-farm-map" className="z-0 h-[68dvh] min-h-80 w-full touch-none select-none" />
         </div>
         {activeBlock ? (
           <BlockPanel

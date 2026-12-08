@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { APP_NAME } from "@/lib/brand";
 import { signIn } from "@/lib/actions";
 import { BrandMark } from "@/components/brand-mark";
@@ -10,7 +10,14 @@ import { Input } from "@/components/ui/input";
 
 export function LoginForm({ next = "", notice = "" }: { next?: string; notice?: string }) {
   const [state, action, pending] = useActionState(signIn, {});
+  const [email, setEmail] = useState("");
+  const emailRef = useRef<HTMLInputElement>(null);
   const confirm = state.confirmEmail;
+  useEffect(() => {
+    const kept = state.email ?? state.confirmEmail;
+    if (!kept || !emailRef.current) return;
+    emailRef.current.value = kept;
+  }, [state.attempt, state.email, state.confirmEmail]);
   return (
     <main className="mx-auto flex min-h-full max-w-md flex-col justify-center px-5 py-12">
       <Link href="/" className="wordmark flex items-center gap-2 text-foreground">
@@ -23,7 +30,17 @@ export function LoginForm({ next = "", notice = "" }: { next?: string; notice?: 
         <input type="hidden" name="next" value={next} />
         <label className="block text-sm">
           Email
-          <Input name="email" type="email" required autoComplete="email" className="mt-1 h-11" defaultValue={confirm ?? ""} />
+          <Input
+            ref={emailRef}
+            name="email"
+            type="email"
+            required
+            autoComplete="email"
+            className="mt-1 h-11"
+            data-testid="login-email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
         </label>
         <label className="block text-sm">
           Password

@@ -1,4 +1,7 @@
 import { destination, type BedRectangle, type LngLat } from "@/lib/geo";
+import { MAX_BEDS_IN_BLOCK } from "@/lib/veg/bed-layout";
+
+export { MAX_BEDS_IN_BLOCK };
 
 export interface BlockSpec {
   /** How the beds run, degrees clockwise from north. */
@@ -22,6 +25,19 @@ export interface BlockDraft {
   /** Packed width across the beds, including paths. */
   spanM: number;
   areaM2: number;
+  /** The drag would create more beds than one block may hold. No rectangles are built. */
+  oversized?: boolean;
+}
+
+export function tooManyBedsMessage(count: number): string {
+  return `That's ${count.toLocaleString("en-GB")} beds. Zoom in and draw the field. A block stops at ${MAX_BEDS_IN_BLOCK}.`;
+}
+
+/** Reject a new or larger block that would pass the market-garden cap. Shrinking a larger one is allowed. */
+export function blockCountError(count: number, existingCount?: number): string | null {
+  if (count <= MAX_BEDS_IN_BLOCK) return null;
+  if (existingCount != null && count <= existingCount) return null;
+  return tooManyBedsMessage(count);
 }
 
 /** How many whole beds, with a path between each, fit in a perpendicular span. */
@@ -112,6 +128,22 @@ export function previewBlock(origin: LngLat, current: LngLat, spec: BlockSpec): 
   if (bedLengthM < 0.4) return null;
   const alongSign = alongM < 0 ? -1 : 1;
   const acrossSign = acrossM < 0 ? -1 : 1;
+  if (count > MAX_BEDS_IN_BLOCK) {
+    return {
+      origin,
+      rotationDeg: spec.rotationDeg,
+      bedLengthM: round2(bedLengthM),
+      bedWidthM: spec.bedWidthM,
+      pathWidthM: spec.pathWidthM,
+      count,
+      alongSign,
+      acrossSign,
+      beds: [],
+      spanM: 0,
+      areaM2: 0,
+      oversized: true,
+    };
+  }
   const beds = layoutBlockBeds({
     origin,
     rotationDeg: spec.rotationDeg,

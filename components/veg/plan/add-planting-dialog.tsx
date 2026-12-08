@@ -18,7 +18,7 @@ import type { FrostContext } from "@/lib/veg/queries";
 import { cropMatchesQuery, plantingTitle, ukCropName } from "@/lib/veg/crop-names";
 import { adviceForPlacement, type AdvicePlanting, type BedRef, type CompanionRule } from "@/lib/veg/advice";
 import { AdviceList } from "@/components/veg/plan/advice-list";
-import { composePlantingDates, plantCountPhrase, type HarvestWindowUnit } from "@/lib/veg/planting-form";
+import { composePlantingDates, datesAfterTransplantChange, nurserySpellNote, plantCountPhrase, type HarvestWindowUnit } from "@/lib/veg/planting-form";
 import { taskTitleWithCrop } from "@/lib/veg/planning";
 import { repeatIntervalDays } from "@/lib/veg/repeat";
 import type { PlantingMethod } from "@/lib/veg/types";
@@ -103,6 +103,7 @@ export function AddPlantingDialog({
   const [nurserySow, setNurserySow] = useState(savedSow ?? savedField);
   const [daysInNursery, setDaysInNursery] = useState(savedNurseryDays);
   const [fieldDate, setFieldDate] = useState(savedField);
+  const [manualSow, setManualSow] = useState(false);
   const [manualField, setManualField] = useState<string | null>(editing ? savedField : null);
   const [daysToMaturity, setDaysToMaturity] = useState(editing?.daysToMaturity ?? 60);
   const [manualFirst, setManualFirst] = useState<string | null>(asCalendarDate(editing?.firstHarvestDate));
@@ -129,7 +130,7 @@ export function AddPlantingDialog({
   const selected = varieties.find((crop) => crop.id === cropId) ?? null;
   const matches = varieties
     .filter((crop) => {
-      return cropMatchesQuery(crop.name, `${crop.cultivar} ${crop.supplier ?? ""}`, query);
+      return cropMatchesQuery(crop.name, `${crop.cultivar} ${crop.category}`, query);
     })
     .slice(0, 8);
 
@@ -153,6 +154,8 @@ export function AddPlantingDialog({
   }, [method, nurserySow, daysInNursery, fieldDate, daysToMaturity, windowAmount, windowUnit, manualField, manualFirst, manualLast]);
 
   const plantPhrase = plantCountPhrase([lengthM], rows, spacingCm, lengthM);
+  const spellNote =
+    method === "transplanted" && dates ? nurserySpellNote(dates.nurseryStartDate, dates.fieldPlantingDate) : null;
   const warnings =
     dates && selected
       ? plantingFrostWarnings({
@@ -363,7 +366,7 @@ export function AddPlantingDialog({
                 <li key={crop.id}>
                   <button type="button" className="w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => choose(crop)}>
                     {ukCropName(crop.name)} · {crop.cultivar}
-                    <span className="block text-xs text-muted-foreground">{crop.supplier ?? crop.category}</span>
+                    <span className="block text-xs text-muted-foreground">{crop.category}</span>
                   </button>
                 </li>
               ))}
@@ -388,9 +391,6 @@ export function AddPlantingDialog({
                 </Field>
                 <Field label="Variety name">
                   <Input data-testid="custom-variety" value={custom.varietyName} onChange={(event) => setCustom({ ...custom, varietyName: event.target.value })} placeholder="Boltardy" />
-                </Field>
-                <Field label="Supplier (optional)">
-                  <Input value={custom.supplier} onChange={(event) => setCustom({ ...custom, supplier: event.target.value })} />
                 </Field>
                 <Field label="Days to maturity">
                   <Input type="number" value={custom.daysToMaturity} onChange={(event) => setCustom({ ...custom, daysToMaturity: Number(event.target.value) })} />
@@ -470,6 +470,7 @@ export function AddPlantingDialog({
                     const value = asCalendarDate(event.currentTarget.value);
                     if (!value) return;
                     setNurserySow(value);
+                    setManualSow(true);
                     setManualField(null);
                     const input = event.currentTarget;
                     window.setTimeout(() => input.blur(), 0);
@@ -488,13 +489,18 @@ export function AddPlantingDialog({
                   }}
                 />
               </Field>
+              {spellNote ? (
+                <p data-testid="nursery-spell-warning" className="text-sm text-muted-foreground sm:col-span-2">
+                  {spellNote}
+                </p>
+              ) : null}
             </div>
           ) : null}
 
           <div className="grid gap-3 sm:grid-cols-2">
             <Field
               label={method === "transplanted" ? "Transplant date" : "Sow date (in the field)"}
-              hint={method === "transplanted" ? "Worked out from the sow date plus the weeks in the nursery. Change it if the plants go out on another day." : "The day the seed goes into the bed."}
+              hint={method === "transplanted" ? "Worked out from the sow date plus the weeks in the nursery. Change it and the sow date moves with it, unless you typed the sow date yourself." : "The day the seed goes into the bed."}
             >
               <Input
                 key={`field-${manualField ?? dates?.fieldPlantingDate ?? fieldDate}`}
@@ -503,8 +509,19 @@ export function AddPlantingDialog({
                 value={dates?.fieldPlantingDate ?? fieldDate}
                 onChange={(event) =>
                   pickDate(event, (value) => {
-                    setManualField(value);
                     setFieldDate(value);
+                    if (method !== "transplanted") {
+                      setManualField(value);
+                      return;
+                    }
+                    const next = datesAfterTransplantChange({
+                      transplantDate: value,
+                      nurserySowDate: nurserySow,
+                      daysInNursery,
+                      manualSow,
+                    });
+                    setNurserySow(next.nurserySowDate);
+                    setManualField(next.manualFieldDate);
                   })
                 }
               />

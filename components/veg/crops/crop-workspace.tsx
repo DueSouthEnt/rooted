@@ -357,9 +357,6 @@ export function CropWorkspace({
                 <Field label="Variety">
                   <Input data-testid="variety-name" value={draft.cultivar} onChange={(event) => setDraft({ ...draft, cultivar: event.target.value })} required />
                 </Field>
-                <Field label="Supplier">
-                  <Input value={draft.supplier} onChange={(event) => setDraft({ ...draft, supplier: event.target.value })} />
-                </Field>
                 <Field label="Category">
                   <Input list="crop-categories" value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })} required />
                   <datalist id="crop-categories">
