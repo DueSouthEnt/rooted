@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { SowNowCard } from "@/components/sow-now";
 import { deletePlanting } from "@/lib/actions";
@@ -30,8 +30,8 @@ export function GamePlan({
   season: number;
   bedNames: Record<string, string>;
 }) {
-  const [pending, startTransition] = useTransition();
   const [note, setNote] = useState("");
+  const [gone, setGone] = useState<string[]>([]);
 
   return (
     <div className="space-y-5">
@@ -64,7 +64,7 @@ export function GamePlan({
                 </td>
               </tr>
             ) : (
-              plantings.map((planting) => (
+              plantings.filter((planting) => !gone.includes(planting.id)).map((planting) => (
                 <tr key={planting.id} className="border-b last:border-0">
                   <td className="px-3 py-3 font-medium">{planting.flowerName}</td>
                   <td className="px-3 py-3">{planting.variety}</td>
@@ -86,11 +86,13 @@ export function GamePlan({
                     <button
                       type="button"
                       className="text-sm underline"
-                      disabled={pending}
                       onClick={() => {
-                        startTransition(async () => {
-                          const result = await deletePlanting(farmId, planting.id);
-                          if ("error" in result && typeof result.error === "string") setNote(result.error);
+                        setGone((current) => [...current, planting.id]);
+                        void deletePlanting(farmId, planting.id).then((result) => {
+                          if ("error" in result && typeof result.error === "string") {
+                            setGone((current) => current.filter((id) => id !== planting.id));
+                            setNote(result.error);
+                          }
                         });
                       }}
                     >

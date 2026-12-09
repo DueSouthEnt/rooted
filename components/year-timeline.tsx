@@ -4,8 +4,9 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PlantingDialog } from "@/components/planting-dialog";
 import { PlantingDragSurface } from "@/components/planting-drag";
+import { displayFlowerBedName } from "@/lib/bed-label";
 import { compareBedLabels } from "@/lib/bed-order";
-import { addPlanting, assignMany, assignPlantingBeds, clearPlantingBed, shiftPlanting } from "@/lib/actions";
+import { addBed, addPlanting, assignMany, assignPlantingBeds, clearPlantingBed, deleteBed, shiftPlanting, updatePlanTop } from "@/lib/actions";
 import { diffDays, formatDateShort } from "@/lib/dates";
 import type { Flower } from "@/lib/flower";
 import { assignedBeds, bedsEmptyInMonth, bedWeekUtilisation, consecutiveBeds, freeBedIds, longestOpenGap } from "@/lib/occupancy";
@@ -13,6 +14,7 @@ import { clampBar, frostMarker, shiftDates, yearBars, type FlowerWindow, type Pl
 import { placeSuccessionSeries } from "@/lib/succession";
 import { clearTextSelection, createYearDrag, endYearDrag, holdText, moveYearDrag, type BedFit, type YearDrag } from "@/lib/year-drag";
 import type { SitePlan } from "@/lib/tasks";
+import { cmFromFeet, cmFromMetres } from "@/lib/units";
 
 export function YearTimeline({
   farmId,
@@ -27,6 +29,7 @@ export function YearTimeline({
   lastSpring,
   firstAutumn,
   defaultBedLengthM = 15,
+  units = "metric",
 }: {
   farmId: string;
   plantings: PlantingDates[];
@@ -40,6 +43,7 @@ export function YearTimeline({
   lastSpring: string | null;
   firstAutumn: string | null;
   defaultBedLengthM?: number;
+  units?: "metric" | "imperial";
 }) {
   const router = useRouter();
   const gridRef = useRef<HTMLDivElement>(null);
@@ -67,8 +71,14 @@ export function YearTimeline({
   const todayLeft = today.startsWith(String(season)) ? (diffDays(`${season}-01-01`, today) / days) * 100 : null;
   const springLeft = lastSpring ? frostMarker(lastSpring, season) : null;
   const autumnLeft = firstAutumn ? frostMarker(firstAutumn, season) : null;
-  const groups = useMemo(() => groupBeds(beds), [beds]);
-  const bedIds = useMemo(() => beds.map((bed) => bed.id), [beds]);
+  const [extraBeds, setExtraBeds] = useState<typeof beds>([]);
+  const [hiddenBedIds, setHiddenBedIds] = useState<string[]>([]);
+  const shownBeds = useMemo(
+    () => [...beds.filter((bed) => !hiddenBedIds.includes(bed.id)), ...extraBeds.filter((bed) => !beds.some((item) => item.id === bed.id))],
+    [beds, extraBeds, hiddenBedIds],
+  );
+  const groups = useMemo(() => groupBeds(shownBeds), [shownBeds]);
+  const bedIds = useMemo(() => shownBeds.map((bed) => bed.id), [shownBeds]);
   const byBed = useMemo(() => plantingsByBed(rows), [rows]);
   const use = useMemo(() => bedWeekUtilisation(bedIds, rows, season), [bedIds, rows, season]);
   const month = today.startsWith(String(season)) ? Number(today.slice(5, 7)) : 6;
@@ -78,7 +88,7 @@ export function YearTimeline({
     [bedIds, rows, season, today],
   );
   const quick = gap ? quickCrops.filter((crop) => crop.days <= gap.days && crop.days >= 21).sort((a, b) => a.days - b.days)[0] : null;
-  const gapBed = beds.find((bed) => bed.id === gap?.bedId);
+  const gapBed = shownBeds.find((bed) => bed.id === gap?.bedId);
   const unassigned = useMemo(
     () => rows.filter((item) => assignedBeds(item).length < (item.bedsNeeded ?? 1)),
     [rows],
@@ -129,7 +139,7 @@ export function YearTimeline({
         const plan = placeSuccessionSeries({
           series,
           startBedId: next,
-          blockBedIds: bedsInGroup(beds, next).map((bed) => bed.id),
+          blockBedIds: bedsInGroup(shownBeds, next).map((bed) => bed.id),
           plantings: rows,
         });
         for (const placement of plan.placed) {
@@ -137,7 +147,7 @@ export function YearTimeline({
         }
       });
     },
-    [beds, rows],
+    [shownBeds, rows],
   );
 
   const endDrag = useCallback(() => {
@@ -149,14 +159,18 @@ export function YearTimeline({
   const editPlanting = useCallback((planting: PlantingDates) => setDialog(planting), []);
   const shift = useCallback(
     async (id: string, moved: number) => {
+      let previous: PlantingDates[] = [];
+      setRows((current) => {
+        previous = current;
+        return current.map((item) => (item.id === id ? shiftDates(item, moved) : item));
+      });
       const result = await shiftPlanting(farmId, id, moved);
-      if ("error" in result && result.error) setMessage(String(result.error));
-      else {
-        setMessage(null);
-        router.refresh();
-      }
+      if ("error" in result && result.error) {
+        setRows(previous);
+        setMessage(String(result.error));
+      } else setMessage(null);
     },
-    [farmId, router],
+    [farmId],
   );
 
   function showError(text: string) {
@@ -186,7 +200,7 @@ export function YearTimeline({
       showError("That planting is already on all its beds.");
       return;
     }
-    const ordered = bedsInGroup(beds, bedId).map((item) => item.id);
+    const ordered = bedsInGroup(shownBeds, bedId).map((item) => item.id);
     const remaining = mode === "move" ? capacity : Math.max(1, capacity - have.length);
     const extra = consecutiveBeds(ordered, bedId, remaining, [...allowed]) ?? (allowed.has(bedId) ? [bedId] : null);
     if (!extra) {
@@ -249,7 +263,7 @@ export function YearTimeline({
     const plan = placeSuccessionSeries({
       series,
       startBedId: bedId,
-      blockBedIds: bedsInGroup(beds, bedId).map((bed) => bed.id),
+      blockBedIds: bedsInGroup(shownBeds, bedId).map((bed) => bed.id),
       plantings: rows,
     });
     if (!plan.placed.length) {
@@ -274,7 +288,7 @@ export function YearTimeline({
       showError(String(result.error));
       return;
     }
-    const names = new Map(beds.map((bed) => [bed.id, labelFor(bed)]));
+    const names = new Map(shownBeds.map((bed) => [bed.id, labelFor(bed)]));
     const placedText = plan.placed.map((placement) => {
       const sowing = series.find((item) => item.id === placement.id);
       return `${sowing?.flowerName ?? "Sowing"} ${sowing?.successionIndex ?? ""} on ${names.get(placement.bedId) ?? "a bed"}`;
@@ -291,17 +305,20 @@ export function YearTimeline({
 
   const unassign = useCallback(
     async (id: string) => {
-      setRows((current) => current.map((item) => (item.id === id ? { ...item, bedId: null, bedIds: [] } : item)));
+      let previous: PlantingDates[] = [];
+      setRows((current) => {
+        previous = current;
+        return current.map((item) => (item.id === id ? { ...item, bedId: null, bedIds: [] } : item));
+      });
       const result = await clearPlantingBed(farmId, id);
       if (result && "error" in result && result.error) {
+        setRows(previous);
         setMessage(String(result.error));
-        router.refresh();
         return;
       }
       setMessage("Taken off the bed. It is back in the tray.");
-      router.refresh();
     },
-    [farmId, router],
+    [farmId],
   );
 
   return (
@@ -318,6 +335,13 @@ export function YearTimeline({
           Add a planting
         </button>
       </div>
+      <AddBedBySize
+        farmId={farmId}
+        units={units}
+        onAdded={(bed) => setExtraBeds((current) => [...current, bed])}
+        onFailed={(id) => setExtraBeds((current) => current.filter((bed) => bed.id !== id))}
+        onRenamed={(from, to) => setExtraBeds((current) => current.map((bed) => (bed.id === from ? { ...bed, id: to } : bed)))}
+      />
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="Bed-weeks used" value={`${use.percent}%`} note={`${use.usedWeeks} of ${use.totalWeeks} bed-weeks`} />
         <Stat label={`Beds empty in ${months[month - 1]?.name ?? "this month"}`} value={String(emptyMonth.length)} note={bedIds.length ? `of ${bedIds.length}` : "No beds yet"} />
@@ -474,11 +498,16 @@ export function YearTimeline({
                           onDragStart={beginDrag}
                           onDragMove={hoverDrag}
                           onDragEnd={endDrag}
+                          onRemove={bed.blockId ? undefined : (id) => {
+                            setHiddenBedIds((current) => [...current, id]);
+                            setExtraBeds((current) => current.filter((item) => item.id !== id));
+                            void deleteBed(farmId, id);
+                          }}
                         />
                       ))}
                 </section>
               ))}
-              {beds.length === 0 ? <p className="px-3 py-6 text-sm text-muted-foreground">Draw beds on the map, then they line up here.</p> : null}
+              {shownBeds.length === 0 ? <p className="px-3 py-6 text-sm text-muted-foreground">Draw beds on the map, or add one by size above. They line up here.</p> : null}
             </div>
           </div>
         </div>
@@ -537,6 +566,7 @@ const BedRow = memo(function BedRow({
   onDragStart,
   onDragMove,
   onDragEnd,
+  onRemove,
 }: {
   bed: { id: string; name: string; blockName: string | null; blockIndex: number | null };
   plantings: PlantingDates[];
@@ -548,6 +578,7 @@ const BedRow = memo(function BedRow({
   onDragStart: (id: string) => void;
   onDragMove: (point: { x: number; y: number }) => void;
   onDragEnd: () => void;
+  onRemove?: (id: string) => void;
 }) {
   const node = useRef<HTMLDivElement>(null);
   const renders = useRef(0);
@@ -559,6 +590,11 @@ const BedRow = memo(function BedRow({
     <div ref={node} data-bed-id={bed.id} data-testid={`bed-row-${bed.id}`} className="bed-row grid min-h-8 grid-cols-[12rem_minmax(0,1fr)] border-t">
       <div className="bed-label sticky left-0 z-10 flex flex-col justify-center gap-0.5 border-r px-3 py-1 text-xs select-none">
         <span className="truncate font-medium">{labelFor(bed)}</span>
+        {onRemove ? (
+          <button type="button" className="w-fit text-left text-[11px] underline" onClick={() => onRemove(bed.id)}>
+            Remove
+          </button>
+        ) : null}
         {plantings.length === 0 ? <span className="text-muted-foreground">Empty</span> : null}
         {plantings.map((planting) => (
           <span key={planting.id} className="truncate text-muted-foreground" data-testid={`bed-crop-${planting.id}`}>
@@ -788,8 +824,103 @@ function bedsInGroup(beds: YearTimelineBeds, bedId: string): YearTimelineBeds {
 }
 
 function labelFor(bed: { name: string; blockName: string | null; blockIndex: number | null }): string {
-  if (bed.blockName && bed.blockIndex) return `${bed.blockName} · Bed ${bed.blockIndex}`;
-  return bed.name;
+  return displayFlowerBedName(bed);
+}
+
+function AddBedBySize({
+  farmId,
+  units,
+  onAdded,
+  onFailed,
+  onRenamed,
+}: {
+  farmId: string;
+  units: "metric" | "imperial";
+  onAdded: (bed: { id: string; name: string; blockId: null; blockName: null; blockIndex: null }) => void;
+  onFailed: (id: string) => void;
+  onRenamed: (from: string, to: string) => void;
+}) {
+  const [name, setName] = useState("Annual bed");
+  const [length, setLength] = useState(units === "metric" ? "4" : "13");
+  const [width, setWidth] = useState(units === "metric" ? "1.2" : "4");
+  const [kind, setKind] = useState("annual");
+  const [note, setNote] = useState("");
+  const unit = units === "metric" ? "m" : "ft";
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const lengthCm = units === "metric" ? cmFromMetres(Number(length) || 0) : cmFromFeet(Number(length) || 0);
+    const widthCm = units === "metric" ? cmFromMetres(Number(width) || 0) : cmFromFeet(Number(width) || 0);
+    const data = new FormData();
+    data.set("name", name);
+    data.set("lengthCm", String(lengthCm));
+    data.set("widthCm", String(widthCm));
+    data.set("bedKind", kind);
+    const tempId = `new-bed-${Date.now()}`;
+    const label = name.trim() || "New bed";
+    onAdded({ id: tempId, name: label, blockId: null, blockName: null, blockIndex: null });
+    setNote("");
+    const result = await addBed(farmId, {}, data);
+    if (result.error) {
+      onFailed(tempId);
+      setNote(result.error);
+      return;
+    }
+    if (result.id) onRenamed(tempId, result.id);
+    setNote("Bed added. It is on the list.");
+  }
+
+  return (
+    <details className="rounded-2xl border border-border bg-card px-4 py-3">
+      <summary className="cursor-pointer text-sm">Add a bed by size</summary>
+      <form onSubmit={(event) => void submit(event)} className="mt-3 grid gap-3 sm:grid-cols-2">
+        <p className="text-sm text-muted-foreground sm:col-span-2">
+          Use this when you are not drawing on the map. The same bed shows in this list.
+        </p>
+        <label className="text-sm sm:col-span-2">
+          Name
+          <input value={name} onChange={(event) => setName(event.target.value)} className="mt-1 h-11 w-full rounded-lg border border-input bg-background px-3" />
+        </label>
+        <label className="text-sm">
+          Length ({unit})
+          <input value={length} onChange={(event) => setLength(event.target.value)} inputMode="decimal" className="mt-1 h-11 w-full rounded-lg border border-input bg-background px-3" />
+        </label>
+        <label className="text-sm">
+          Width ({unit})
+          <input value={width} onChange={(event) => setWidth(event.target.value)} inputMode="decimal" className="mt-1 h-11 w-full rounded-lg border border-input bg-background px-3" />
+        </label>
+        <label className="text-sm sm:col-span-2">
+          Kind of bed
+          <select value={kind} onChange={(event) => setKind(event.target.value)} className="mt-1 h-11 w-full rounded-lg border border-input bg-background px-3">
+            <option value="annual">Annual rotation — cleared each year</option>
+            <option value="perennial">Permanent — perennials and shrubs</option>
+            <option value="bulb">Bulbs</option>
+          </select>
+        </label>
+        <label className="text-sm">
+          Top of the plan is
+          <select name="planTop" defaultValue="north" className="mt-1 h-11 w-full rounded-lg border border-input bg-background px-3" onChange={(event) => void updatePlanTop(farmId, planTopData(event.target.value))}>
+            <option value="north">North</option>
+            <option value="east">East</option>
+            <option value="south">South</option>
+            <option value="west">West</option>
+          </select>
+        </label>
+        <div className="flex items-end">
+          <button type="submit" className="h-11 rounded-full bg-primary px-4 text-sm text-primary-foreground">
+            Add bed
+          </button>
+        </div>
+        {note ? <p className="text-sm sm:col-span-2">{note}</p> : null}
+      </form>
+    </details>
+  );
+}
+
+function planTopData(value: string) {
+  const data = new FormData();
+  data.set("planTop", value);
+  return data;
 }
 
 function suggestionDates(suggestion: SowSuggestion | undefined): PlantingDates | null {

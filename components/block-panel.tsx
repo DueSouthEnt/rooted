@@ -1,49 +1,62 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { deleteBedBlock, duplicateBedBlock, updateBedBlock } from "@/lib/actions";
+import { useRef, useState } from "react";
 import { MAX_BEDS_IN_BLOCK, packedSpanM } from "@/lib/blocks";
 import { formatSquareMetres } from "@/lib/geo";
 import { lengthMToDisplay, lengthUnitLabel, widthCmToDisplay, widthDisplayToCm, widthUnitLabel, type Units } from "@/lib/units";
 import type { BlockRecord } from "@/lib/records";
 
+export type BlockPatch = {
+  name?: string;
+  bedWidthCm?: number;
+  pathWidthCm?: number;
+  count?: number;
+  rotationDeg?: number;
+};
+
 export function BlockPanel({
-  farmId,
   block,
   units,
+  note,
+  onPatch,
   onRotatePreview,
-  onRotateCommit,
+  onDuplicate,
+  onDelete,
 }: {
-  farmId: string;
   block: BlockRecord;
   units: Units;
+  note?: string;
+  onPatch: (patch: BlockPatch) => void;
   onRotatePreview?: (degrees: number) => void;
-  onRotateCommit?: (degrees: number) => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
 }) {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState("");
+  return <BlockFields key={block.id} block={block} units={units} note={note} onPatch={onPatch} onRotatePreview={onRotatePreview} onDuplicate={onDuplicate} onDelete={onDelete} />;
+}
+
+function BlockFields({
+  block,
+  units,
+  note,
+  onPatch,
+  onRotatePreview,
+  onDuplicate,
+  onDelete,
+}: {
+  block: BlockRecord;
+  units: Units;
+  note?: string;
+  onPatch: (patch: BlockPatch) => void;
+  onRotatePreview?: (degrees: number) => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+}) {
+  const [name, setName] = useState(block.name);
   const [angle, setAngle] = useState(block.rotation_deg);
   const angleRef = useRef(block.rotation_deg);
-  useEffect(() => {
-    angleRef.current = block.rotation_deg;
-    setAngle(block.rotation_deg);
-  }, [block.rotation_deg]);
   const span = packedSpanM(block.bed_count, block.bed_width_cm / 100, block.path_width_cm / 100);
   const area = block.bed_length_m * span;
-
-  async function patch(change: Parameters<typeof updateBedBlock>[2]) {
-    setBusy(true);
-    const result = await updateBedBlock(farmId, block.id, change);
-    setBusy(false);
-    if (result && "error" in result && result.error) {
-      setNote(result.error);
-      return;
-    }
-    setNote("");
-    router.refresh();
-  }
+  const step = units === "imperial" ? 1 : 5;
 
   return (
     <aside className="space-y-3 rounded-2xl border border-border bg-card p-4">
@@ -51,11 +64,12 @@ export function BlockPanel({
       <label className="block text-sm">
         Block name
         <input
-          defaultValue={block.name}
-          key={block.name}
-          onBlur={(event) => {
-            const name = event.target.value.trim();
-            if (name && name !== block.name) void patch({ name });
+          value={name}
+          onChange={(event) => {
+            const next = event.target.value;
+            setName(next);
+            const trimmed = next.trim();
+            if (trimmed) onPatch({ name: trimmed });
           }}
           className="mt-1 h-11 w-full rounded-lg border border-input bg-background px-3"
         />
@@ -69,41 +83,38 @@ export function BlockPanel({
         value={widthCmToDisplay(block.bed_width_cm, units)}
         unit={widthUnitLabel(units)}
         onMinus={() =>
-          void patch({
-            bedWidthCm: Math.max(20, widthDisplayToCm(widthCmToDisplay(block.bed_width_cm, units) - (units === "imperial" ? 1 : 5), units)),
+          onPatch({
+            bedWidthCm: Math.max(20, widthDisplayToCm(widthCmToDisplay(block.bed_width_cm, units) - step, units)),
           })
         }
         onPlus={() =>
-          void patch({
-            bedWidthCm: Math.min(400, widthDisplayToCm(widthCmToDisplay(block.bed_width_cm, units) + (units === "imperial" ? 1 : 5), units)),
+          onPatch({
+            bedWidthCm: Math.min(400, widthDisplayToCm(widthCmToDisplay(block.bed_width_cm, units) + step, units)),
           })
         }
-        disabled={busy}
       />
       <Stepper
         label="Path width"
         value={widthCmToDisplay(block.path_width_cm, units)}
         unit={widthUnitLabel(units)}
         onMinus={() =>
-          void patch({
-            pathWidthCm: Math.max(0, widthDisplayToCm(widthCmToDisplay(block.path_width_cm, units) - (units === "imperial" ? 1 : 5), units)),
+          onPatch({
+            pathWidthCm: Math.max(0, widthDisplayToCm(widthCmToDisplay(block.path_width_cm, units) - step, units)),
           })
         }
         onPlus={() =>
-          void patch({
-            pathWidthCm: Math.min(300, widthDisplayToCm(widthCmToDisplay(block.path_width_cm, units) + (units === "imperial" ? 1 : 5), units)),
+          onPatch({
+            pathWidthCm: Math.min(300, widthDisplayToCm(widthCmToDisplay(block.path_width_cm, units) + step, units)),
           })
         }
-        disabled={busy}
       />
       <Stepper
         label="Number of beds"
         value={block.bed_count}
         unit=""
-        onMinus={() => void patch({ count: Math.max(1, block.bed_count - 1) })}
-        onPlus={() => void patch({ count: Math.min(MAX_BEDS_IN_BLOCK, block.bed_count + 1) })}
-        plusDisabled={busy || block.bed_count >= MAX_BEDS_IN_BLOCK}
-        disabled={busy}
+        onMinus={() => onPatch({ count: Math.max(1, block.bed_count - 1) })}
+        onPlus={() => onPatch({ count: Math.min(MAX_BEDS_IN_BLOCK, block.bed_count + 1) })}
+        plusDisabled={block.bed_count >= MAX_BEDS_IN_BLOCK}
       />
       <label className="block text-sm">
         Rotation, clockwise from north: {Math.round(angle)}°
@@ -112,7 +123,6 @@ export function BlockPanel({
           min={0}
           max={180}
           value={angle}
-          disabled={busy}
           onChange={(event) => {
             const degrees = Number(event.target.value);
             angleRef.current = degrees;
@@ -122,36 +132,16 @@ export function BlockPanel({
           onPointerUp={() => {
             const degrees = angleRef.current;
             if (Math.round(degrees) === Math.round(block.rotation_deg)) return;
-            if (onRotateCommit) onRotateCommit(degrees);
-            else void patch({ rotationDeg: degrees });
+            onPatch({ rotationDeg: degrees });
           }}
           className="mt-2 w-full accent-[var(--primary)]"
         />
       </label>
       <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          disabled={busy}
-          className="h-11 rounded-full border border-border px-4 text-sm"
-          onClick={() => {
-            setBusy(true);
-            void duplicateBedBlock(farmId, block.id).then(() => {
-              setBusy(false);
-              router.refresh();
-            });
-          }}
-        >
+        <button type="button" className="h-11 rounded-full border border-border px-4 text-sm" onClick={onDuplicate}>
           Duplicate
         </button>
-        <button
-          type="button"
-          disabled={busy}
-          className="h-11 rounded-full border border-destructive/40 px-4 text-sm text-destructive"
-          onClick={() => {
-            setBusy(true);
-            void deleteBedBlock(farmId, block.id).then(() => router.refresh());
-          }}
-        >
+        <button type="button" className="h-11 rounded-full border border-destructive/40 px-4 text-sm text-destructive" onClick={onDelete}>
           Delete block
         </button>
       </div>
@@ -167,7 +157,6 @@ function Stepper({
   unit,
   onMinus,
   onPlus,
-  disabled,
   plusDisabled = false,
 }: {
   label: string;
@@ -175,7 +164,6 @@ function Stepper({
   unit: string;
   onMinus: () => void;
   onPlus: () => void;
-  disabled: boolean;
   plusDisabled?: boolean;
 }) {
   return (
@@ -188,10 +176,10 @@ function Stepper({
         </strong>
       </span>
       <span className="flex gap-1">
-        <button type="button" disabled={disabled} onClick={onMinus} className="size-9 rounded-full border border-border" aria-label={`Fewer ${label}`}>
+        <button type="button" onClick={onMinus} className="size-9 rounded-full border border-border" aria-label={`Fewer ${label}`}>
           −
         </button>
-        <button type="button" disabled={disabled || plusDisabled} onClick={onPlus} className="size-9 rounded-full border border-border" aria-label={`More ${label}`}>
+        <button type="button" disabled={plusDisabled} onClick={onPlus} className="size-9 rounded-full border border-border" aria-label={`More ${label}`}>
           +
         </button>
       </span>

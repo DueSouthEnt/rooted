@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { rebuildCalendar, setTaskDone } from "@/lib/actions";
 import { addDays, formatDate, startOfWeekMonday, todayISO } from "@/lib/dates";
@@ -24,20 +23,18 @@ const labels: Record<string, string> = {
 };
 
 export function TaskList({ farmId, tasks }: { farmId: string; tasks: TaskRecord[] }) {
-  const router = useRouter();
   const [week, setWeek] = useState(startOfWeekMonday(todayISO()));
   const [mode, setMode] = useState<"week" | "season">("week");
-  const [busy, setBusy] = useState<string | null>(null);
+  const [done, setDone] = useState<Record<string, boolean>>({});
   const today = todayISO();
   const weekEnd = addDays(week, 6);
   const visible =
     mode === "week" ? tasks.filter((task) => task.due_date >= week && task.due_date <= weekEnd) : tasks;
 
-  async function toggle(task: TaskRecord) {
-    setBusy(task.id);
-    await setTaskDone(farmId, task.id, !task.completed_at);
-    setBusy(null);
-    router.refresh();
+  function toggle(task: TaskRecord) {
+    const next = !(task.id in done ? done[task.id] : Boolean(task.completed_at));
+    setDone((current) => ({ ...current, [task.id]: next }));
+    void setTaskDone(farmId, task.id, next);
   }
 
   const grouped = new Map<string, TaskRecord[]>();
@@ -73,7 +70,7 @@ export function TaskList({ farmId, tasks }: { farmId: string; tasks: TaskRecord[
       </p>
       {visible.length === 0 ? (
         <p className="rounded-xl border border-dashed border-border p-6 text-sm">
-          Nothing due. Walk the beds anyway — slugs don't use calendars.
+          Nothing due. Walk the beds anyway — slugs do not use calendars.
         </p>
       ) : (
         <div className="space-y-5">
@@ -82,24 +79,24 @@ export function TaskList({ farmId, tasks }: { farmId: string; tasks: TaskRecord[
               <h2 className="text-sm font-medium text-muted-foreground">{formatDate(date)}</h2>
               <ul className="mt-2 space-y-2">
                 {dayTasks.map((task) => {
-                  const overdue = !task.completed_at && task.due_date < today;
+                  const ticked = task.id in done ? done[task.id] : Boolean(task.completed_at);
+                  const overdue = !ticked && task.due_date < today;
                   return (
                     <li key={task.id} className="flex gap-3 rounded-xl border border-border bg-card p-3">
                       <button
                         type="button"
-                        aria-pressed={Boolean(task.completed_at)}
-                        disabled={busy === task.id}
-                        onClick={() => void toggle(task)}
+                        aria-pressed={ticked}
+                        onClick={() => toggle(task)}
                         className={
-                          task.completed_at
+                          ticked
                             ? "mt-0.5 size-6 shrink-0 rounded border border-primary bg-primary text-primary-foreground"
                             : "mt-0.5 size-6 shrink-0 rounded border border-input"
                         }
                       >
-                        {task.completed_at ? "✓" : ""}
+                        {ticked ? "✓" : ""}
                       </button>
                       <div>
-                        <p className={task.completed_at ? "text-muted-foreground line-through" : "font-medium"}>
+                        <p className={ticked ? "text-muted-foreground line-through" : "font-medium"}>
                           {task.title}
                         </p>
                         <p className="text-xs tracking-wide text-muted-foreground uppercase">

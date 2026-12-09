@@ -37,7 +37,7 @@ export default async function FarmOverview({ params }: { params: Promise<{ farmI
           <p className="font-heading text-3xl">Map</p>
           <p className="text-sm">Outline the land and measure beds</p>
         </Link>
-        <Link href={`/flowers/farms/${farm.id}/beds`} className="rounded-xl border border-border bg-card p-4">
+        <Link href={`/flowers/farms/${farm.id}/timeline`} className="rounded-xl border border-border bg-card p-4">
           <p className="font-heading text-3xl">{beds.length}</p>
           <p className="text-sm">Beds drawn</p>
         </Link>

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { PlantingDragSurface } from "@/components/planting-drag";
 import { formatDateShort } from "@/lib/dates";
 import { fitLabel } from "@/lib/recommend";
@@ -23,13 +22,13 @@ export function SowNowCard({
   onDragEnd?: () => void;
   onDrop?: (id: string, point: { x: number; y: number }) => void;
 }) {
-  const router = useRouter();
-  const [busy, setBusy] = useState<string | null>(null);
+  const [added, setAdded] = useState<string[]>([]);
   const [note, setNote] = useState("");
 
-  async function add(item: SowSuggestion) {
-    setBusy(item.flower.slug);
-    const result = await addPlanting(farmId, {
+  function add(item: SowSuggestion) {
+    setAdded((current) => [...current, item.flower.slug]);
+    setNote(`${item.flower.commonName} is on the year plan.`);
+    void addPlanting(farmId, {
       flowerSlug: item.flower.slug,
       variety: item.window.variety,
       method: item.window.method,
@@ -40,14 +39,12 @@ export function SowNowCard({
       liftDate: item.window.liftDate,
       firstBloomYear: item.window.firstBloomYear,
       spansYears: item.window.spansYears,
+    }).then((result) => {
+      if ("error" in result && result.error) {
+        setAdded((current) => current.filter((slug) => slug !== item.flower.slug));
+        setNote(result.error);
+      }
     });
-    setBusy(null);
-    if ("error" in result && result.error) {
-      setNote(result.error);
-      return;
-    }
-    setNote(`${item.flower.commonName} is on the year plan.`);
-    router.refresh();
   }
 
   return (
@@ -65,7 +62,7 @@ export function SowNowCard({
         <p className="mt-3 text-sm text-muted-foreground">Nothing is due in the next few weeks. The year plan still has the later sowings.</p>
       ) : (
         <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-          {suggestions.map((item) => {
+          {suggestions.filter((item) => !added.includes(item.flower.slug)).map((item) => {
             const timing =
               item.daysFromToday === 0
                 ? "Today"
@@ -94,8 +91,7 @@ export function SowNowCard({
                     </span>
                     <button
                       type="button"
-                      disabled={busy === item.flower.slug}
-                      onClick={() => void add(item)}
+                      onClick={() => add(item)}
                       className="h-9 shrink-0 rounded-full bg-primary px-3 text-xs text-primary-foreground"
                     >
                       Add to the year
