@@ -99,6 +99,8 @@ export interface Flower {
   biennialSummerSow: boolean;
   presprout: boolean;
   prep: string | null;
+  /** True when this flower was added by the grower, not the catalogue. */
+  userCreated?: boolean;
 }
 
 export type FlowerInput = Pick<

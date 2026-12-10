@@ -1,7 +1,7 @@
 import { DashboardHome } from "@/components/dashboard-home";
 import { listFarms } from "@/lib/actions";
 import { todayISO } from "@/lib/dates";
-import { loadFarm, loadPlantings, loadTasks } from "@/lib/records";
+import { getSupabase, loadFarm, loadPlantings, loadTasks } from "@/lib/records";
 import { sowNow } from "@/lib/schedule";
 import { fetchForecast } from "@/lib/weather";
 
@@ -34,12 +34,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     );
   }
 
-  const loaded = await loadFarm(farm.id);
-  const tasks = await loadTasks(loaded.supabase, farm.id, farm.season_year);
-  const forecast =
-    farm.latitude != null && farm.longitude != null ? await fetchForecast(farm.latitude, farm.longitude) : null;
+  const supabase = await getSupabase();
+  const [loaded, tasks, forecast, plantingRows] = await Promise.all([
+    loadFarm(farm.id),
+    loadTasks(supabase, farm.id, farm.season_year),
+    farm.latitude != null && farm.longitude != null ? fetchForecast(farm.latitude, farm.longitude) : Promise.resolve(null),
+    loadPlantings(supabase, farm.id),
+  ]);
   const planted = new Set(loaded.plants.map((plant) => plant.bed_id));
-  const plantingRows = await loadPlantings(loaded.supabase, farm.id);
   const already = new Set(plantingRows.map((row) => row.flower_slug));
   const suggestions = loaded.site ? sowNow(loaded.flowers, loaded.site, todayISO()).filter((item) => !already.has(item.flower.slug)) : [];
 

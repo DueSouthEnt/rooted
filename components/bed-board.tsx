@@ -128,7 +128,7 @@ export function BedBoard({
       </form>
 
       {flowers.length === 0 ? (
-        <p className="text-sm">No flowers on the plan yet. Add some, then tap one and tap a bed.</p>
+        <p className="text-sm">No flowers growing this year yet. Choose some, then tap one and tap a bed.</p>
       ) : (
         <div>
           <p className="text-sm font-medium">Tap a flower, then tap a bed.</p>

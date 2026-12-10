@@ -36,7 +36,7 @@ export function HarvestBoard({
       </div>
       {keys.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-border bg-card px-5 py-8 text-sm text-muted-foreground">
-          No blooms are dated for {season}. Add a planting on the game plan and the weeks fill in.
+          No blooms are dated for {season}. Add a planting on Plantings and the weeks fill in.
         </p>
       ) : (
         <>

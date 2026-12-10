@@ -3,6 +3,7 @@ import { Disclaimer } from "@/components/disclaimer";
 import { EmptyFlourish, PageHeader } from "@/components/floral";
 import { FlowerBoard } from "@/components/flower-board";
 import { loadProfile, loadFarm } from "@/lib/records";
+import { readStandardBedLength } from "@/lib/veg/standard-length";
 import { recommend } from "@/lib/recommend";
 
 export default async function FlowersPage({ params }: { params: Promise<{ farmId: string }> }) {
@@ -46,6 +47,8 @@ export default async function FlowersPage({ params }: { params: Promise<{ farmId
         site={site}
         placeName={farm.place_name}
         units={profile.units}
+        season={farm.season_year}
+        defaultBedLengthM={await readStandardBedLength(farm.id)}
       />
     </div>
   );

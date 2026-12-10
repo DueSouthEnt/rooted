@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { StickyHeader } from "@/components/sticky-header";
@@ -24,6 +25,12 @@ export function Shell({
   enabledSections: readonly Section[];
   children: React.ReactNode;
 }) {
+  const [shownUnits, setShownUnits] = useState(units);
+  const [seenUnits, setSeenUnits] = useState(units);
+  if (units !== seenUnits) {
+    setSeenUnits(units);
+    setShownUnits(units);
+  }
   const pathname = usePathname();
   const search = useSearchParams();
   const match = pathname.match(/^\/flowers\/farms\/([0-9a-f-]{36})/);
@@ -43,11 +50,11 @@ export function Shell({
       links: [{ href: farmId ? `/flowers?farm=${farmId}` : "/flowers", label: "Dashboard" }],
     },
     {
-      title: "The year",
+      title: "This season",
       links: base
         ? [
-            { href: `${base}/plants`, label: "Plants" },
-            { href: `${base}/plan`, label: "Game plan" },
+            { href: `${base}/flowers`, label: "What will grow" },
+            { href: `${base}/plan`, label: "Plantings" },
             { href: `${base}/timeline`, label: "Year plan" },
             { href: `${base}/harvest`, label: "Harvest" },
             { href: `${base}/week`, label: "Tasks" },
@@ -57,19 +64,13 @@ export function Shell({
     {
       title: "The ground",
       links: base
-        ? [
-            { href: `${base}/map`, label: "Farm map" },
-            { href: `${base}/beds`, label: "Beds" },
-          ]
+        ? [{ href: `${base}/map`, label: "Farm map" }]
         : [],
-    },
-    {
-      title: "Flowers",
-      links: base ? [{ href: `${base}/flowers`, label: "What will grow" }] : [],
     },
     {
       title: "Operations",
       links: [
+        { href: "/flowers/how-to", label: "How to use" },
         { href: "/flowers/guide", label: "What the words mean" },
         { href: "/settings", label: "Settings" },
       ],
@@ -80,7 +81,7 @@ export function Shell({
     ? [
         { href: `/flowers?farm=${farmId}`, label: "Home" },
         { href: `${base}/timeline`, label: "Year" },
-        { href: `${base}/plan`, label: "Plan" },
+        { href: `${base}/plan`, label: "Plantings" },
         { href: `${base}/map`, label: "Map" },
         { href: `${base}/week`, label: "Tasks" },
       ]
@@ -97,9 +98,13 @@ export function Shell({
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <SectionSwitch enabled={enabledSections} current="flowers" />
             <form action={updateUnits}>
-              <input type="hidden" name="units" value={units === "metric" ? "imperial" : "metric"} />
-              <button type="submit" className="rounded-full border border-border px-3 py-1 hover:bg-secondary">
-                {units === "metric" ? "cm / °C" : "in / °F"}
+              <input type="hidden" name="units" value={shownUnits === "metric" ? "imperial" : "metric"} />
+              <button
+                type="submit"
+                className="rounded-full border border-border px-3 py-1 hover:bg-secondary"
+                onClick={() => setShownUnits((current) => (current === "metric" ? "imperial" : "metric"))}
+              >
+                {shownUnits === "metric" ? "cm / °C" : "in / °F"}
               </button>
             </form>
             <span className="hidden text-muted-foreground sm:inline">{displayName}</span>
@@ -120,11 +125,15 @@ export function Shell({
                 <p className="px-3 text-[11px] tracking-[0.16em] text-[#e7d3bc] uppercase">{group.title}</p>
                 <div className="mt-1 flex flex-col gap-0.5">
                   {group.links.map((link) => {
-                    const active = link.href === pathname || (link.href.startsWith("/flowers?") && pathname === "/flowers");
+                    const active =
+                      (link.href.startsWith("/flowers?") && pathname === "/flowers") ||
+                      pathname === link.href ||
+                      (link.href.endsWith("/flowers") && pathname.startsWith(`${link.href}/`));
                     return (
                       <Link
                         key={link.href + link.label}
                         href={link.href}
+                        prefetch
                         className={
                           active
                             ? "rounded-lg bg-[#f4efe4] px-3 py-2 text-[#2c4034]"
@@ -150,6 +159,7 @@ export function Shell({
               <Link
                 key={link.label}
                 href={link.href}
+                prefetch
                 className={active ? "px-1 py-3 text-center text-xs font-medium text-primary" : "px-1 py-3 text-center text-xs text-muted-foreground"}
               >
                 {link.label}

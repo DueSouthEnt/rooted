@@ -6,6 +6,8 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { Flower } from "@/lib/flower";
 import { isRhsRating } from "@/lib/hardiness";
+import { flowerBlockBedName } from "@/lib/bed-label";
+import { buildOwnFlower, missingOwnFlowerTable, type OwnFlowerDraft } from "@/lib/own-flower";
 import { blockCountError, packedSpanM, reflowBlock } from "@/lib/blocks";
 import { assignedBeds, freeBedIds, groundSpan } from "@/lib/occupancy";
 import { followFlowerOutline, sharedRoomForFlower } from "@/lib/shared-beds";
@@ -13,16 +15,17 @@ import { successionWindows } from "@/lib/succession";
 import { isPlantingMethod, shiftDates, tasksForPlanting, type PlantingDates, type PlantingMethod } from "@/lib/schedule";
 import type { BedRectangle, FarmBoundary, LngLat } from "@/lib/geo";
 import { OUTLINE_MESSAGE, destination, isBedRectangle, isFarmBoundary, rectangleRing, ringOutsideOutline, shiftLngLat, toCentimetres } from "@/lib/geo";
-import { loadFarm, loadPlantings, loadProfile, requireUser, type FarmRecord, type PlantingRecord } from "@/lib/records";
+import { getSupabase, loadFarm, loadPlantings, loadProfile, requireUser, type FarmRecord, type PlantingRecord } from "@/lib/records";
 import { farmToSite } from "@/lib/records";
 import { notifyNewSignup } from "@/lib/notify";
 import { createClient } from "@/lib/supabase/server";
 import { generateTasks } from "@/lib/tasks";
-import { homeForSections, isSection, normalizeSections, safeNext, sectionsFromForm } from "@/lib/sections";
+import { isSection, normalizeSections, safeNext, sectionsFromForm } from "@/lib/sections";
 
 export interface ActionState {
   error?: string;
   message?: string;
+  id?: string;
   confirmEmail?: string;
   /** The address just submitted, so a failed log-in can put it back. */
   email?: string;
@@ -234,7 +237,7 @@ export async function updatePlanTop(farmId: string, formData: FormData) {
   const planTop = String(formData.get("planTop"));
   if (!["north", "east", "south", "west"].includes(planTop)) return;
   await supabase.from("farms").update({ plan_top: planTop }).eq("id", farmId);
-  revalidatePath(`/flowers/farms/${farmId}/beds`);
+  noteMapChange(farmId);
 }
 
 export async function deleteFarm(farmId: string) {
@@ -309,7 +312,7 @@ function plantingIdFromKey(taskKey: string): string | null {
   return kind === "planting" && id ? id : null;
 }
 
-export async function saveCrops(farmId: string, slugs: string[], mode: "add" | "remove") {
+export async function saveCrops(farmId: string, slugs: string[], mode: "add" | "remove"): Promise<{ error?: string }> {
   const { supabase, flowers } = await loadFarm(farmId);
   const known = new Set(flowers.map((flower) => flower.slug));
   const clean = slugs.filter((slug) => known.has(slug));
@@ -328,8 +331,8 @@ export async function saveCrops(farmId: string, slugs: string[], mode: "add" | "
       { onConflict: "farm_id,flower_slug" },
     );
   }
-  await refreshTasks(farmId);
-  revalidatePath(`/flowers/farms/${farmId}`);
+  settleFarm(farmId);
+  return {};
 }
 
 function defaultStatus(flower: Flower | undefined): "planting" | "established" {
@@ -337,11 +340,45 @@ function defaultStatus(flower: Flower | undefined): "planting" | "established" {
   return "planting";
 }
 
-export async function setCropStatus(farmId: string, slug: string, status: "planting" | "established") {
+export async function saveOwnFlower(farmId: string, draft: OwnFlowerDraft) {
+  const built = buildOwnFlower(draft);
+  if ("error" in built) return { error: built.error };
   const { supabase } = await requireUser();
-  await supabase.from("farm_crops").update({ status }).eq("farm_id", farmId).eq("flower_slug", slug);
-  await refreshTasks(farmId);
-  revalidatePath(`/flowers/farms/${farmId}`);
+  const { error } = await supabase.from("farm_flowers").upsert(
+    { farm_id: farmId, slug: built.flower.slug, data: built.flower, updated_at: new Date().toISOString() },
+    { onConflict: "farm_id,slug" },
+  );
+  if (error) {
+    if (missingOwnFlowerTable(error)) {
+      return { error: "Your own flowers are not switched on yet. The database update still needs to be run." };
+    }
+    return { error: "Could not save that flower." };
+  }
+  settleFarm(farmId);
+  return { flower: built.flower };
+}
+
+export async function deleteOwnFlower(farmId: string, slug: string) {
+  if (!slug.startsWith("own-")) return { error: "Only a flower you added yourself can be removed." };
+  const { supabase } = await requireUser();
+  const removed = await supabase.from("farm_flowers").delete().eq("farm_id", farmId).eq("slug", slug);
+  if (removed.error) {
+    if (missingOwnFlowerTable(removed.error)) {
+      return { error: "Your own flowers are not switched on yet. The database update still needs to be run." };
+    }
+    return { error: "Could not delete that flower." };
+  }
+  await supabase.from("farm_crops").delete().eq("farm_id", farmId).eq("flower_slug", slug);
+  settleFarm(farmId);
+  return { ok: true as const };
+}
+
+export async function setCropStatus(farmId: string, slug: string, status: "planting" | "established"): Promise<{ error?: string }> {
+  const { supabase } = await requireUser();
+  const { error } = await supabase.from("farm_crops").update({ status }).eq("farm_id", farmId).eq("flower_slug", slug);
+  if (error) return { error: "Couldn't update that flower." };
+  settleFarm(farmId);
+  return {};
 }
 
 export async function addBed(farmId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -355,18 +392,17 @@ export async function addBed(farmId: string, _prev: ActionState, formData: FormD
   }
   const kind = bedKind === "perennial" || bedKind === "bulb" ? bedKind : "annual";
   const { count } = await supabase.from("beds").select("id", { count: "exact", head: true }).eq("farm_id", farmId);
-  const { error } = await supabase.from("beds").insert({
+  const { data, error } = await supabase.from("beds").insert({
     farm_id: farmId,
     name,
     length_cm: Math.round(lengthCm),
     width_cm: Math.round(widthCm),
     bed_kind: kind,
     position_y: (count ?? 0) * 2,
-  });
-  if (error) return { error: "Couldn't add that bed." };
-  revalidatePath(`/flowers/farms/${farmId}/beds`);
-  revalidatePath(`/flowers/farms/${farmId}/map`);
-  return { message: "Bed added." };
+  }).select("id").single();
+  if (error || !data) return { error: "Couldn't add that bed." };
+  noteMapChange(farmId);
+  return { message: "Bed added.", id: data.id as string };
 }
 
 export async function saveFarmBoundary(farmId: string, boundary: FarmBoundary | null) {
@@ -376,7 +412,7 @@ export async function saveFarmBoundary(farmId: string, boundary: FarmBoundary | 
   }
   const { error } = await supabase.from("farms").update({ boundary }).eq("id", farmId);
   if (error) return { error: "Couldn't save the farm outline." };
-  revalidatePath(`/flowers/farms/${farmId}/map`);
+  noteMapChange(farmId);
   return { ok: true };
 }
 
@@ -415,8 +451,7 @@ export async function saveMappedBed(
     .select("id")
     .single();
   if (error || !data) return { error: "Couldn't save that bed." };
-  revalidatePath(`/flowers/farms/${farmId}/beds`);
-  revalidatePath(`/flowers/farms/${farmId}/map`);
+  noteMapChange(farmId);
   return { id: data.id as string };
 }
 
@@ -437,31 +472,29 @@ export async function updateMappedBed(
     .eq("farm_id", farmId);
   if (error) return { error: "Couldn't update that bed." };
   await followFlowerOutline(farmId, bedId, geometry);
-  revalidatePath(`/flowers/farms/${farmId}/beds`);
-  revalidatePath(`/flowers/farms/${farmId}/map`);
-  revalidatePath("/veg/farm");
+  noteMapChange(farmId);
+  after(() => {
+    revalidatePath("/veg/farm");
+  });
   return { ok: true };
 }
 
 export async function deleteBed(farmId: string, bedId: string) {
   const { supabase } = await requireUser();
   await supabase.from("beds").delete().eq("id", bedId).eq("farm_id", farmId);
-  revalidatePath(`/flowers/farms/${farmId}/beds`);
-  revalidatePath(`/flowers/farms/${farmId}/map`);
+  noteMapChange(farmId);
 }
 
 export async function assignFlower(farmId: string, bedId: string, slug: string) {
   const { supabase } = await requireUser();
   await supabase.from("bed_plants").upsert({ bed_id: bedId, flower_slug: slug }, { onConflict: "bed_id,flower_slug" });
-  revalidatePath(`/flowers/farms/${farmId}/beds`);
-  revalidatePath(`/flowers/farms/${farmId}/map`);
+  noteMapChange(farmId);
 }
 
 export async function unassignFlower(farmId: string, bedId: string, slug: string) {
   const { supabase } = await requireUser();
   await supabase.from("bed_plants").delete().eq("bed_id", bedId).eq("flower_slug", slug);
-  revalidatePath(`/flowers/farms/${farmId}/beds`);
-  revalidatePath(`/flowers/farms/${farmId}/map`);
+  noteMapChange(farmId);
 }
 
 export async function saveBedBlock(
@@ -521,18 +554,17 @@ export async function saveBedBlock(
       farm_id: farmId,
       block_id: block.id as string,
       block_index: index + 1,
-      name: `${input.name} ${index + 1}`,
+      name: flowerBlockBedName(input.name, index + 1),
       length_cm: size.lengthCm,
       width_cm: size.widthCm,
       bed_kind: "annual",
       geometry,
     };
   });
-  const { error: bedError } = await supabase.from("beds").insert(rows);
+  const { data: savedBeds, error: bedError } = await supabase.from("beds").insert(rows).select("id, name, length_cm, width_cm, bed_kind, position_x, position_y, geometry, block_id, block_index");
   if (bedError) return { error: "The block was saved, but the beds didn't land. Try it again." };
-  revalidatePath(`/flowers/farms/${farmId}/map`);
-  revalidatePath(`/flowers/farms/${farmId}/beds`);
-  return { id: block.id as string };
+  noteMapChange(farmId);
+  return { id: block.id as string, beds: savedBeds ?? [] };
 }
 
 export async function moveBedBlock(farmId: string, blockId: string, eastM: number, northM: number) {
@@ -548,7 +580,7 @@ export async function moveBedBlock(farmId: string, blockId: string, eastM: numbe
   if (next.some((bed) => ringOutsideOutline(rectangleRing(bed.geometry), outline))) return { error: OUTLINE_MESSAGE };
   await supabase.from("bed_blocks").update({ origin: shiftLngLat(existing.origin as LngLat, eastM, northM) }).eq("id", blockId);
   for (const bed of next) await supabase.from("beds").update({ geometry: bed.geometry }).eq("id", bed.id);
-  revalidatePath(`/flowers/farms/${farmId}/map`);
+  noteMapChange(farmId);
   return { ok: true as const };
 }
 
@@ -599,7 +631,7 @@ export async function updateBedBlock(
   for (let index = 0; index < draft.beds.length; index += 1) {
     const geometry = draft.beds[index];
     const size = toCentimetres(geometry);
-    const name = `${patch.name ?? existing.name} ${index + 1}`;
+    const name = flowerBlockBedName(patch.name ?? existing.name, index + 1);
     const row = ordered[index];
     if (row) {
       await supabase
@@ -634,16 +666,14 @@ export async function updateBedBlock(
       season_year: patch.seasonYear === undefined ? existing.season_year : patch.seasonYear,
     })
     .eq("id", blockId);
-  revalidatePath(`/flowers/farms/${farmId}/map`);
-  revalidatePath(`/flowers/farms/${farmId}/beds`);
+  noteMapChange(farmId);
   return { ok: true };
 }
 
 export async function deleteBedBlock(farmId: string, blockId: string) {
   const { supabase } = await requireUser();
   await supabase.from("bed_blocks").delete().eq("id", blockId).eq("farm_id", farmId);
-  revalidatePath(`/flowers/farms/${farmId}/map`);
-  revalidatePath(`/flowers/farms/${farmId}/beds`);
+  noteMapChange(farmId);
 }
 
 export async function duplicateBedBlock(farmId: string, blockId: string) {
@@ -672,8 +702,7 @@ export async function duplicateBedBlock(farmId: string, blockId: string) {
 
 export async function rebuildCalendar(farmId: string) {
   await requireUser();
-  await refreshTasks(farmId);
-  revalidatePath(`/flowers/farms/${farmId}/week`);
+  settleFarm(farmId);
 }
 
 export async function setTaskDone(farmId: string, taskId: string, done: boolean) {
@@ -683,7 +712,10 @@ export async function setTaskDone(farmId: string, taskId: string, done: boolean)
     .update({ completed_at: done ? new Date().toISOString() : null })
     .eq("id", taskId)
     .eq("farm_id", farmId);
-  revalidatePath(`/flowers/farms/${farmId}/week`);
+  after(() => {
+    revalidatePath(`/flowers/farms/${farmId}/week`);
+    revalidatePath("/flowers");
+  });
 }
 
 function asDates(row: PlantingRecord, name: string, colour: string): PlantingDates {
@@ -724,16 +756,36 @@ function occupiedEnd(planting: PlantingDates): string {
   return groundSpan(planting, year)?.end ?? (planting.liftDate && planting.liftDate > planting.bloomEnd ? planting.liftDate : planting.bloomEnd);
 }
 
-function revalidateFarm(farmId: string) {
-  revalidatePath("/flowers");
-  revalidatePath(`/flowers/farms/${farmId}`);
-  revalidatePath(`/flowers/farms/${farmId}/timeline`);
-  revalidatePath(`/flowers/farms/${farmId}/plan`);
-  revalidatePath(`/flowers/farms/${farmId}/plants`);
-  revalidatePath(`/flowers/farms/${farmId}/harvest`);
-  revalidatePath(`/flowers/farms/${farmId}/week`);
-  revalidatePath(`/flowers/farms/${farmId}/map`);
-  revalidatePath(`/flowers/farms/${farmId}/beds`);
+/**
+ * The click has already updated the screen. Rebuild the job list and mark the
+ * other pages stale only after the reply has gone, so the button does not wait
+ * for a fresh drawing of the whole page.
+ */
+function settleFarm(farmId: string) {
+  after(() => {
+    void refreshTasks(farmId);
+    revalidatePath("/flowers");
+    revalidatePath(`/flowers/farms/${farmId}`);
+    revalidatePath(`/flowers/farms/${farmId}/timeline`);
+    revalidatePath(`/flowers/farms/${farmId}/plan`);
+    revalidatePath(`/flowers/farms/${farmId}/plants`);
+    revalidatePath(`/flowers/farms/${farmId}/harvest`);
+    revalidatePath(`/flowers/farms/${farmId}/week`);
+    revalidatePath(`/flowers/farms/${farmId}/map`);
+    revalidatePath(`/flowers/farms/${farmId}/beds`);
+    revalidatePath(`/flowers/farms/${farmId}/flowers`);
+  });
+}
+
+function noteMapChange(farmId: string) {
+  after(() => {
+    revalidatePath(`/flowers/farms/${farmId}/map`);
+    revalidatePath(`/flowers/farms/${farmId}/timeline`);
+    revalidatePath(`/flowers/farms/${farmId}/beds`);
+    revalidatePath(`/flowers/farms/${farmId}/plan`);
+    revalidatePath(`/flowers/farms/${farmId}/plants`);
+    revalidatePath(`/flowers/farms/${farmId}/harvest`);
+  });
 }
 
 async function writeBeds(
@@ -773,12 +825,7 @@ async function writeBeds(
 }
 
 function finishPlantingQuietly(farmId: string) {
-  after(() => {
-    void refreshTasks(farmId);
-  });
-  revalidatePath(`/flowers/farms/${farmId}/week`);
-  revalidatePath(`/flowers/farms/${farmId}/map`);
-  revalidatePath(`/flowers/farms/${farmId}/plan`);
+  settleFarm(farmId);
 }
 
 export async function addPlanting(
@@ -871,8 +918,7 @@ export async function addPlanting(
   }
   if (input.quiet) finishPlantingQuietly(farmId);
   else {
-    await refreshTasks(farmId);
-    revalidateFarm(farmId);
+    settleFarm(farmId);
   }
   return { id: data.id as string, bedIds: wanted };
 }
@@ -953,7 +999,7 @@ export async function addSuccessionGroup(
       successions: count,
     });
   }
-  revalidateFarm(farmId);
+  settleFarm(farmId);
   return { ok: true as const, group, count };
 }
 
@@ -1019,8 +1065,7 @@ export async function clearPlantingBed(farmId: string, plantingId: string) {
   const previous = row.planting_beds?.map((item) => item.bed_id) ?? (row.bed_id ? [row.bed_id] : []);
   const cleared = await writeBeds(supabase, plantingId, row.flower_slug, previous, [], rows);
   if (cleared) return { error: cleared };
-  await refreshTasks(farmId);
-  revalidateFarm(farmId);
+  settleFarm(farmId);
   return { ok: true as const };
 }
 
@@ -1052,8 +1097,7 @@ export async function shiftPlanting(farmId: string, plantingId: string, days: nu
     })
     .eq("id", plantingId)
     .eq("farm_id", farmId);
-  await refreshTasks(farmId);
-  revalidateFarm(farmId);
+  settleFarm(farmId);
   return { ok: true as const };
 }
 
@@ -1123,8 +1167,7 @@ export async function updatePlanting(
     const cleared = await writeBeds(supabase, plantingId, row.flower_slug, held, [], rows);
     if (cleared) return { error: cleared };
   }
-  await refreshTasks(farmId);
-  revalidateFarm(farmId);
+  settleFarm(farmId);
   return { ok: true as const, unplaced: Boolean(input.unplace && held.length) };
 }
 
@@ -1156,8 +1199,7 @@ export async function deletePlanting(farmId: string, plantingId: string) {
   const removed = await supabase.from("plantings").delete().eq("id", plantingId).eq("farm_id", farmId);
   if (removed.error) return { error: removed.error.message };
   await forgetPlanting(supabase, farmId, row, rows, new Set([plantingId]));
-  await refreshTasks(farmId);
-  revalidateFarm(farmId);
+  settleFarm(farmId);
   return { ok: true as const, ids: [plantingId] };
 }
 
@@ -1170,8 +1212,7 @@ export async function deleteSuccessionGroup(farmId: string, groupId: string) {
   if (removed.error) return { error: removed.error.message };
   const gone = new Set(members.map((item) => item.id));
   for (const row of members) await forgetPlanting(supabase, farmId, row, rows, gone);
-  await refreshTasks(farmId);
-  revalidateFarm(farmId);
+  settleFarm(farmId);
   return { ok: true as const, ids: members.map((item) => item.id) };
 }
 
@@ -1189,10 +1230,29 @@ export async function clearMyPlantingsAction(): Promise<{ ok: true; removed: num
 }
 
 export async function listFarms() {
-  const { supabase, user, displayName, units } = await loadProfile();
-  const { data, error } = await supabase.from("farms").select("*").order("created_at");
-  if (error) {
-    return { farms: [] as FarmRecord[], displayName, units, userEmail: user.email ?? "", error: error.message };
+  const supabase = await getSupabase();
+  const [profile, farmsRes] = await Promise.all([
+    loadProfile(),
+    supabase.from("farms").select("*").order("created_at"),
+  ]);
+  if (farmsRes.error) {
+    return {
+      farms: [] as FarmRecord[],
+      displayName: profile.displayName,
+      units: profile.units,
+      approved: profile.approved,
+      enabledSections: profile.enabledSections,
+      userEmail: profile.user.email ?? "",
+      error: farmsRes.error.message,
+    };
   }
-  return { farms: (data ?? []) as FarmRecord[], displayName, units, userEmail: user.email ?? "", error: null };
+  return {
+    farms: (farmsRes.data ?? []) as FarmRecord[],
+    displayName: profile.displayName,
+    units: profile.units,
+    approved: profile.approved,
+    enabledSections: profile.enabledSections,
+    userEmail: profile.user.email ?? "",
+    error: null,
+  };
 }

@@ -2,12 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import "leaflet/dist/leaflet.css";
-import { useRouter } from "next/navigation";
-import { assignFlower, moveBedBlock, saveBedBlock, saveFarmBoundary, saveMappedBed, unassignFlower, updateBedBlock, updateMappedBed } from "@/lib/actions";
+import { assignFlower, deleteBed, deleteBedBlock, duplicateBedBlock, moveBedBlock, saveBedBlock, saveFarmBoundary, saveMappedBed, unassignFlower, updateBedBlock, updateMappedBed } from "@/lib/actions";
+import { displayFlowerBedName } from "@/lib/bed-label";
 import { plantCount } from "@/lib/beds";
-import { bedIndexLabels, previewBlock, projectDrag, tooManyBedsMessage, type BlockDraft } from "@/lib/blocks";
+import { bedIndexLabels, previewBlock, projectDrag, reflowBlock, tooManyBedsMessage, type BlockDraft } from "@/lib/blocks";
 import { MIN_BED_DRAW_ZOOM } from "@/lib/veg/bed-layout";
-import { BlockPanel } from "@/components/block-panel";
+import { BlockPanel, type BlockPatch } from "@/components/block-panel";
 import type { Flower } from "@/lib/flower";
 import {
   closeRing,
@@ -52,8 +52,8 @@ export function FarmMap({
   flowers: Flower[];
   units: Units;
 }) {
-  const router = useRouter();
   const node = useRef<HTMLDivElement>(null);
+  const leafletRef = useRef<typeof import("leaflet") | null>(null);
   const mapRef = useRef<import("leaflet").Map | null>(null);
   const drawn = useRef<import("leaflet").LayerGroup | null>(null);
   const [mode, setMode] = useState<Mode>("move");
@@ -72,7 +72,6 @@ export function FarmMap({
   const [dragging, setDragging] = useState<string | null>(null);
   const [query, setQuery] = useState(farm.place_name ?? "");
   const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
   const [mapReady, setMapReady] = useState(false);
   const [zoom, setZoom] = useState(farm.latitude != null ? 18 : 6);
   const messageRef = useRef("");
@@ -86,19 +85,48 @@ export function FarmMap({
   const locals = useRef(new Map<string, { blockId: string; along: number; across: number; lengthM: number; widthM: number }>());
   const spinFrame = useRef(0);
   const skipClick = useRef(false);
-  messageRef.current = message;
-  modeRef.current = mode;
-  selectedRef.current = selected;
-  blockSpecRef.current = { length: blockLength, width: blockWidth, path: blockPath, rotation: blockRotation };
-  boundaryRef.current = farm.boundary;
-  blocksRef.current = blocks;
-  bedsRef.current = beds;
+  const [sceneBeds, setSceneBeds] = useState(beds);
+  const [sceneBlocks, setSceneBlocks] = useState(blocks);
+  const [scenePlants, setScenePlants] = useState(plants);
+  const [sceneBoundary, setSceneBoundary] = useState(farm.boundary);
+  const [seenBeds, setSeenBeds] = useState(beds);
+  const [seenBlocks, setSeenBlocks] = useState(blocks);
+  const [seenPlants, setSeenPlants] = useState(plants);
+  const [seenBoundary, setSeenBoundary] = useState(farm.boundary);
+  if (beds !== seenBeds) {
+    setSeenBeds(beds);
+    setSceneBeds(beds);
+  }
+  if (blocks !== seenBlocks) {
+    setSeenBlocks(blocks);
+    setSceneBlocks(blocks);
+  }
+  if (plants !== seenPlants) {
+    setSeenPlants(plants);
+    setScenePlants(plants);
+  }
+  if (farm.boundary !== seenBoundary) {
+    setSeenBoundary(farm.boundary);
+    setSceneBoundary(farm.boundary);
+  }
+  const blockSave = useRef(new Map<string, BlockPatch>());
+  const blockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const blockSnapshot = useRef(new Map<string, { blocks: BlockRecord[]; beds: BedRecord[] }>());
+  useEffect(() => {
+    messageRef.current = message;
+    modeRef.current = mode;
+    selectedRef.current = selected;
+    blockSpecRef.current = { length: blockLength, width: blockWidth, path: blockPath, rotation: blockRotation };
+    boundaryRef.current = sceneBoundary;
+    blocksRef.current = sceneBlocks;
+    bedsRef.current = sceneBeds;
+  });
 
   const bySlug = useMemo(() => new Map(flowers.map((flower) => [flower.slug, flower])), [flowers]);
   const planned = crops
     .map((crop) => bySlug.get(crop.flower_slug))
     .filter((flower): flower is Flower => Boolean(flower));
-  const boundary = isFarmBoundary(farm.boundary) ? farm.boundary : null;
+  const boundary = isFarmBoundary(sceneBoundary) ? sceneBoundary : null;
 
   useEffect(() => {
     const element = node.current;
@@ -108,6 +136,7 @@ export function FarmMap({
       if (cancelled || mapRef.current || !element) return;
       const center: [number, number] =
         farm.latitude != null && farm.longitude != null ? [farm.latitude, farm.longitude] : [54.5, -2.5];
+      leafletRef.current = L;
       const map = L.map(element, { zoomControl: true }).setView(center, farm.latitude != null ? 18 : 6);
       mapRef.current = map;
       L.tileLayer(satelliteTileUrl(), {
@@ -188,11 +217,11 @@ export function FarmMap({
         }
       }
       const labelled = new Map<string, Set<number>>();
-      for (const block of blocks) labelled.set(block.id, new Set(bedIndexLabels(block.bed_count)));
-      for (const bed of beds) {
+      for (const block of sceneBlocks) labelled.set(block.id, new Set(bedIndexLabels(block.bed_count)));
+      for (const bed of sceneBeds) {
         if (!isBedRectangle(bed.geometry)) continue;
         const ring = rectangleRing(bed.geometry).map(([lng, lat]) => [lat, lng] as [number, number]);
-        const planted = plants.filter((plant) => plant.bed_id === bed.id);
+        const planted = scenePlants.filter((plant) => plant.bed_id === bed.id);
         const colour = planted.length ? bySlug.get(planted[0].flower_slug)?.colour ?? "#f7d5dc" : "#fffaf4";
         const polygon = L.polygon(ring, {
           color: bed.block_id && bed.block_id === selectedBlock ? "#c45b86" : "#3f5c49",
@@ -202,7 +231,7 @@ export function FarmMap({
         }).addTo(group);
         polys.current.set(bed.id, polygon);
         if (bed.block_id && isBedRectangle(bed.geometry)) {
-          const block = blocks.find((item) => item.id === bed.block_id);
+          const block = sceneBlocks.find((item) => item.id === bed.block_id);
           if (block) {
             const local = projectDrag(block.origin, bed.geometry.center, block.rotation_deg);
             locals.current.set(bed.id, {
@@ -227,9 +256,9 @@ export function FarmMap({
             interactive: false,
             icon: L.divIcon({
               className: "bed-index",
-              html: `<span>${bed.block_index}</span>`,
-              iconSize: [28, 18],
-              iconAnchor: [14, 9],
+              html: `<span>${bed.block_id ? displayFlowerBedName({ name: bed.name, blockName: sceneBlocks.find((item) => item.id === bed.block_id)?.name, blockIndex: bed.block_index }) : bed.block_index}</span>`,
+              iconSize: [42, 18],
+              iconAnchor: [21, 9],
             }),
           }).addTo(group);
         }
@@ -241,10 +270,13 @@ export function FarmMap({
           if (bed.block_id) setSelectedBlock(bed.block_id);
           const slug = selectedRef.current;
           if (!slug) return;
-          const already = plants.some((plant) => plant.bed_id === bed.id && plant.flower_slug === slug);
-          void (already ? unassignFlower(farm.id, bed.id, slug) : assignFlower(farm.id, bed.id, slug)).then(() =>
-            router.refresh(),
+          const already = scenePlants.some((plant) => plant.bed_id === bed.id && plant.flower_slug === slug);
+          setScenePlants((current) =>
+            already
+              ? current.filter((plant) => !(plant.bed_id === bed.id && plant.flower_slug === slug))
+              : [...current, { id: `pending-${bed.id}-${slug}`, bed_id: bed.id, flower_slug: slug }],
           );
+          void (already ? unassignFlower(farm.id, bed.id, slug) : assignFlower(farm.id, bed.id, slug));
         });
       }
       if (blockDraft) {
@@ -274,15 +306,29 @@ export function FarmMap({
     return () => {
       cancelled = true;
     };
-  }, [beds, plants, blocks, boundary, outline, draft, blockDraft, selectedBlock, bySlug, farm.id, router, units, mapReady]);
+  }, [sceneBeds, scenePlants, sceneBlocks, boundary, outline, draft, blockDraft, selectedBlock, bySlug, farm.id, units, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     if (mode === "pan") map.dragging.enable();
     else map.dragging.disable();
+    map.getContainer().style.cursor = mode === "pan" ? "grab" : mode === "outline" || mode === "bed" || mode === "block" ? "crosshair" : "";
+  }, [mode, mapReady]);
+
+  useEffect(() => {
+    const pending = blockSave.current;
+    return () => {
+      if (blockTimer.current) clearTimeout(blockTimer.current);
+      for (const [blockId, patch] of pending) void updateBedBlock(farm.id, blockId, patch);
+      pending.clear();
+    };
+  }, [farm.id]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
     const container = map.getContainer();
-    if (mode !== "move") return;
     let frame = 0;
     let gesture: {
       kind: "pan" | "bed" | "block";
@@ -301,7 +347,7 @@ export function FarmMap({
       return [latlng.lng, latlng.lat];
     };
     const down = (event: PointerEvent) => {
-      if (event.button !== 0) return;
+      if (modeRef.current !== "move" || event.button !== 0) return;
       const point = toLngLat(event);
       const bed = [...bedsRef.current].reverse().find((item) => isBedRectangle(item.geometry) && pointInRing(point, rectangleRing(item.geometry)));
       if (!bed) {
@@ -371,9 +417,25 @@ export function FarmMap({
       if (!current?.moved || current.kind === "pan") return;
       skipClick.current = true;
       if (current.kind === "block" && current.blockId) {
-        void moveBedBlock(farm.id, current.blockId, current.east, current.north).then((result) => {
-          if (result && "error" in result && result.error) setMessage(result.error);
-          router.refresh();
+        const blockId = current.blockId;
+        const previousBeds = bedsRef.current;
+        const previousBlocks = blocksRef.current;
+        setSceneBeds((rows) =>
+          rows.map((bed) =>
+            bed.block_id === blockId && isBedRectangle(bed.geometry)
+              ? { ...bed, geometry: { ...bed.geometry, center: shiftLngLat(bed.geometry.center, current.east, current.north) } }
+              : bed,
+          ),
+        );
+        setSceneBlocks((rows) =>
+          rows.map((block) => (block.id === blockId ? { ...block, origin: shiftLngLat(block.origin, current.east, current.north) } : block)),
+        );
+        void moveBedBlock(farm.id, blockId, current.east, current.north).then((result) => {
+          if (result && "error" in result && result.error) {
+            setMessage(result.error);
+            setSceneBeds(previousBeds);
+            setSceneBlocks(previousBlocks);
+          }
         });
         return;
       }
@@ -381,9 +443,14 @@ export function FarmMap({
       const bed = id ? bedsRef.current.find((item) => item.id === id) : null;
       const center = id ? current.starts.get(id) : null;
       if (!bed || !center || !isBedRectangle(bed.geometry)) return;
-      void updateMappedBed(farm.id, bed.id, { ...bed.geometry, center: shiftLngLat(center, current.east, current.north) }).then((result) => {
-        if (result && "error" in result && result.error) setMessage(result.error);
-        router.refresh();
+      const previousBeds = bedsRef.current;
+      const geometry = { ...bed.geometry, center: shiftLngLat(center, current.east, current.north) };
+      setSceneBeds((rows) => rows.map((item) => (item.id === bed.id ? { ...item, geometry } : item)));
+      void updateMappedBed(farm.id, bed.id, geometry).then((result) => {
+        if (result && "error" in result && result.error) {
+          setMessage(result.error);
+          setSceneBeds(previousBeds);
+        }
       });
     };
     container.addEventListener("pointerdown", down, true);
@@ -395,7 +462,7 @@ export function FarmMap({
       window.removeEventListener("pointerup", up);
       cancelAnimationFrame(frame);
     };
-  }, [mode, mapReady, farm.id, router]);
+  }, [mapReady, farm.id]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -417,6 +484,7 @@ export function FarmMap({
         setMessage(ZOOM_IN_TO_DRAW);
         return;
       }
+      saved = false;
       start = toLngLat(event);
       pending = null;
       map.dragging.disable();
@@ -484,10 +552,33 @@ export function FarmMap({
       }).then((result) => {
         setBlockDraft(null);
         setMode("move");
-        if (result && "id" in result && result.id) setSelectedBlock(result.id);
+        if (result && "id" in result && result.id) {
+          setSelectedBlock(result.id);
+          const saved = "beds" in result && Array.isArray(result.beds) ? result.beds : [];
+          if (saved.length) {
+            setSceneBlocks((rows) => [
+              ...rows,
+              {
+                id: result.id,
+                farm_id: farm.id,
+                area_name: "Farm area",
+                name,
+                bed_length_m: drawn.bedLengthM,
+                bed_width_cm: Math.round(drawn.bedWidthM * 100),
+                path_width_cm: Math.round(drawn.pathWidthM * 100),
+                bed_count: drawn.count,
+                rotation_deg: drawn.rotationDeg,
+                origin: drawn.origin,
+                along_sign: drawn.alongSign,
+                across_sign: drawn.acrossSign,
+                season_year: farm.season_year,
+              },
+            ]);
+            setSceneBeds((rows) => [...rows, ...(saved as BedRecord[])]);
+          }
+        }
         if (result && "error" in result && result.error) setMessage(result.error);
         else setMessage(`${name} saved as ${drawn.count} beds.`);
-        router.refresh();
       });
     };
     container.addEventListener("pointerdown", down, true);
@@ -504,7 +595,7 @@ export function FarmMap({
       window.removeEventListener("pointerup", up);
       window.removeEventListener("mouseup", up);
     };
-  }, [mode, mapReady, farm.id, farm.season_year, router]);
+  }, [mapReady, farm.id, farm.season_year]);
 
   async function searchPlace(event: React.FormEvent) {
     event.preventDefault();
@@ -525,58 +616,180 @@ export function FarmMap({
       return;
     }
     const polygon: FarmBoundary = { type: "Polygon", coordinates: [closeRing(outline)] };
-    setBusy(true);
-    const result = await saveFarmBoundary(farm.id, polygon);
-    setBusy(false);
-    if (result && "error" in result && result.error) {
-      setMessage(result.error);
-      return;
-    }
+    const previous = sceneBoundary;
+    setSceneBoundary(polygon);
     setOutline([]);
     setMode("move");
     setMessage("Outline saved. Beds you draw inside it use the real ground.");
-    router.refresh();
+    const result = await saveFarmBoundary(farm.id, polygon);
+    if (result && "error" in result && result.error) {
+      setSceneBoundary(previous);
+      setMessage(result.error);
+    }
   }
 
   async function clearOutline() {
+    const previous = sceneBoundary;
+    setSceneBoundary(null);
     setOutline([]);
-    setBusy(true);
-    await saveFarmBoundary(farm.id, null);
-    setBusy(false);
-    router.refresh();
+    const result = await saveFarmBoundary(farm.id, null);
+    if (result && "error" in result && result.error) {
+      setSceneBoundary(previous);
+      setMessage(result.error);
+    }
   }
 
   async function keepBed() {
     if (!draft) return;
-    setBusy(true);
-    const result = await saveMappedBed(farm.id, {
-      name: bedName || `Bed ${beds.length + 1}`,
-      bedKind,
-      geometry: draft,
-    });
-    setBusy(false);
-    if ("error" in result && result.error) {
-      setMessage(result.error);
-      return;
-    }
+    const geometry = draft;
+    const name = bedName || `Bed ${sceneBeds.length + 1}`;
+    const tempId = `new-bed-${Date.now()}`;
+    const optimistic: BedRecord = {
+      id: tempId,
+      name,
+      length_cm: Math.round(geometry.lengthM * 100),
+      width_cm: Math.round(geometry.widthM * 100),
+      bed_kind: bedKind,
+      position_x: 0,
+      position_y: sceneBeds.length,
+      geometry,
+      block_id: null,
+      block_index: null,
+    };
+    setSceneBeds((rows) => [...rows, optimistic]);
     setDraft(null);
     setBedName("");
     setMode("move");
-    setMessage("Bed saved. It is the same bed as on the Beds page, with this measured size.");
-    router.refresh();
+    setMessage("Bed saved. It lines up on the year plan as well.");
+    const result = await saveMappedBed(farm.id, { name, bedKind, geometry });
+    if ("error" in result && result.error) {
+      setSceneBeds((rows) => rows.filter((bed) => bed.id !== tempId));
+      setMessage(result.error);
+      return;
+    }
+    if ("id" in result && result.id) {
+      setSceneBeds((rows) => rows.map((bed) => (bed.id === tempId ? { ...bed, id: result.id } : bed)));
+    }
   }
 
   async function rotateSaved(bed: BedRecord, delta: number) {
     if (!isBedRectangle(bed.geometry)) return;
     const geometry = withRotation(bed.geometry, bed.geometry.rotationDeg + delta);
-    const outline = farm.boundary?.coordinates?.[0] ?? [];
-    if (ringOutsideOutline(rectangleRing(geometry), outline)) {
+    const ring = sceneBoundary?.coordinates?.[0] ?? [];
+    if (ringOutsideOutline(rectangleRing(geometry), ring)) {
       setMessage(OUTLINE_MESSAGE);
       return;
     }
+    setSceneBeds((rows) => rows.map((item) => (item.id === bed.id ? { ...item, geometry } : item)));
     const result = await updateMappedBed(farm.id, bed.id, geometry);
-    if (result && "error" in result && result.error) setMessage(result.error);
-    router.refresh();
+    if (result && "error" in result && result.error) {
+      setMessage(result.error);
+      setSceneBeds((rows) => rows.map((item) => (item.id === bed.id ? bed : item)));
+    }
+  }
+
+  function patchBlock(blockId: string, patch: BlockPatch) {
+    const current = blocksRef.current.find((item) => item.id === blockId);
+    if (!current) return;
+    const nameOnly = patch.name !== undefined && patch.bedWidthCm === undefined && patch.pathWidthCm === undefined && patch.count === undefined && patch.rotationDeg === undefined;
+    const alreadyNamed = blockSave.current.get(blockId)?.name;
+    if (!nameOnly) {
+    const next: BlockRecord = {
+      ...current,
+      name: patch.name ?? alreadyNamed ?? current.name,
+      bed_width_cm: patch.bedWidthCm ?? current.bed_width_cm,
+      path_width_cm: patch.pathWidthCm ?? current.path_width_cm,
+      bed_count: patch.count ?? current.bed_count,
+      rotation_deg: patch.rotationDeg ?? current.rotation_deg,
+    };
+    const flowed = reflowBlock({
+      origin: next.origin,
+      rotationDeg: next.rotation_deg,
+      bedLengthM: next.bed_length_m,
+      bedWidthM: next.bed_width_cm / 100,
+      pathWidthM: next.path_width_cm / 100,
+      count: next.bed_count,
+      alongSign: next.along_sign,
+      acrossSign: next.across_sign,
+    });
+    const ring = boundaryRef.current?.coordinates?.[0] ?? [];
+    if (flowed.beds.some((bed) => ringOutsideOutline(rectangleRing(bed), ring))) {
+      setMessage(OUTLINE_MESSAGE);
+      return;
+    }
+    const existing = bedsRef.current
+      .filter((bed) => bed.block_id === blockId)
+      .sort((a, b) => (a.block_index ?? 0) - (b.block_index ?? 0));
+    const nextBeds: BedRecord[] = flowed.beds.map((geometry, index) => {
+      const prior = existing[index];
+      return {
+        id: prior?.id ?? `new-${blockId}-${index + 1}`,
+        name: displayFlowerBedName({ name: prior?.name ?? "", blockName: next.name, blockIndex: index + 1 }),
+        length_cm: Math.round(geometry.lengthM * 100),
+        width_cm: Math.round(geometry.widthM * 100),
+        bed_kind: prior?.bed_kind ?? "annual",
+        position_x: prior?.position_x ?? 0,
+        position_y: prior?.position_y ?? index,
+        geometry,
+        block_id: blockId,
+        block_index: index + 1,
+      };
+    });
+    setSceneBlocks((rows) => rows.map((item) => (item.id === blockId ? next : item)));
+    setSceneBeds((rows) => [...rows.filter((bed) => bed.block_id !== blockId), ...nextBeds]);
+    }
+    if (!blockSave.current.has(blockId)) {
+      blockSnapshot.current.set(blockId, { blocks: blocksRef.current, beds: bedsRef.current });
+    }
+    const queued = blockSave.current.get(blockId) ?? {};
+    blockSave.current.set(blockId, { ...queued, ...patch });
+    if (blockTimer.current) clearTimeout(blockTimer.current);
+    blockTimer.current = setTimeout(() => {
+      const pending = blockSave.current.get(blockId);
+      blockSave.current.delete(blockId);
+      if (!pending) return;
+      void updateBedBlock(farm.id, blockId, pending).then((result) => {
+        if (result && "error" in result && result.error) {
+          const snap = blockSnapshot.current.get(blockId);
+          if (snap) {
+            setSceneBlocks(snap.blocks);
+            setSceneBeds(snap.beds);
+          }
+          setMessage(result.error);
+        } else if (pending.name) {
+          const savedName = pending.name;
+          setSceneBlocks((rows) => rows.map((item) => (item.id === blockId ? { ...item, name: savedName } : item)));
+        }
+        blockSnapshot.current.delete(blockId);
+      });
+    }, 280);
+  }
+
+  function removeBlock(blockId: string) {
+    setSceneBlocks((rows) => rows.filter((block) => block.id !== blockId));
+    setSceneBeds((rows) => rows.filter((bed) => bed.block_id !== blockId));
+    setSelectedBlock((current) => (current === blockId ? null : current));
+    void deleteBedBlock(farm.id, blockId);
+  }
+
+  function copyBlock(blockId: string) {
+    void duplicateBedBlock(farm.id, blockId).then((result) => {
+      if (result && "error" in result && result.error) {
+        setMessage(result.error);
+        return;
+      }
+      if (result && "id" in result && result.id && "beds" in result && Array.isArray(result.beds)) {
+        const source = blocksRef.current.find((block) => block.id === blockId);
+        if (!source) return;
+        setSelectedBlock(result.id);
+        setSceneBlocks((rows) => [
+          ...rows,
+          { ...source, id: result.id, name: `${source.name} copy` },
+        ]);
+        setSceneBeds((rows) => [...rows, ...(result.beds as BedRecord[])]);
+        setMessage("Copy saved.");
+      }
+    });
   }
 
   function onPointerUp(event: React.PointerEvent) {
@@ -595,20 +808,25 @@ export function FarmMap({
       setMessage("Drop onto a bed. The ground outside them doesn't get a plant count.");
       return;
     }
-    void assignFlower(farm.id, hit.id, slug).then(() => router.refresh());
+    setScenePlants((current) =>
+      current.some((plant) => plant.bed_id === hit.id && plant.flower_slug === slug)
+        ? current
+        : [...current, { id: `pending-${hit.id}-${slug}`, bed_id: hit.id, flower_slug: slug }],
+    );
+    void assignFlower(farm.id, hit.id, slug);
   }
 
   const draftArea = draft ? rectangleAreaM2(draft) : 0;
   const boundaryArea = boundary ? ringAreaM2(boundary.coordinates[0]) : outline.length >= 3 ? ringAreaM2(outline) : 0;
-  const activeBlock = blocks.find((block) => block.id === selectedBlock) ?? null;
+  const activeBlock = sceneBlocks.find((block) => block.id === selectedBlock) ?? null;
   const areas = new Map<string, BlockRecord[]>();
-  for (const block of blocks) {
+  for (const block of sceneBlocks) {
     const list = areas.get(block.area_name) ?? [];
     list.push(block);
     areas.set(block.area_name, list);
   }
   if (areas.size === 0) areas.set("Farm area", []);
-  const looseBeds = beds.filter((bed) => !bed.block_id && isBedRectangle(bed.geometry));
+  const looseBeds = sceneBeds.filter((bed) => !bed.block_id && isBedRectangle(bed.geometry));
 
   const zoomedOut = mode === "block" && zoom < MIN_BED_DRAW_ZOOM;
 
@@ -648,9 +866,10 @@ export function FarmMap({
             key={value}
             type="button"
             title={value === "bed" ? "Draw one bed, not a whole block." : undefined}
+            data-testid={`tool-${value}`}
             onClick={() => {
+              setMode(value);
               if (value === "block") setBlockOpen(true);
-              else setMode(value);
             }}
             className={
               mode === value
@@ -666,7 +885,7 @@ export function FarmMap({
             <button type="button" className="h-11 rounded-full border border-border px-4 text-sm" onClick={() => setOutline((current) => current.slice(0, -1))}>
               Undo point
             </button>
-            <button type="button" className="h-11 rounded-full bg-accent px-4 text-sm" disabled={busy} onClick={() => void closeOutline()}>
+            <button type="button" className="h-11 rounded-full bg-accent px-4 text-sm" onClick={() => void closeOutline()}>
               Close outline
             </button>
           </>
@@ -778,7 +997,7 @@ export function FarmMap({
                         setSelectedBlock(block.id);
                         const map = mapRef.current;
                         if (!map) return;
-                        const members = beds.filter((bed) => bed.block_id === block.id && isBedRectangle(bed.geometry));
+                        const members = sceneBeds.filter((bed) => bed.block_id === block.id && isBedRectangle(bed.geometry));
                         const points = members.flatMap((bed) =>
                           rectangleRing(bed.geometry as BedRectangle).map(([lng, lat]) => [lat, lng] as [number, number]),
                         );
@@ -808,9 +1027,11 @@ export function FarmMap({
         </div>
         {activeBlock ? (
           <BlockPanel
-            farmId={farm.id}
             units={units}
             block={activeBlock}
+            onPatch={(patch) => patchBlock(activeBlock.id, patch)}
+            onDuplicate={() => copyBlock(activeBlock.id)}
+            onDelete={() => removeBlock(activeBlock.id)}
             onRotatePreview={(degrees) => {
               cancelAnimationFrame(spinFrame.current);
               spinFrame.current = requestAnimationFrame(() => {
@@ -835,12 +1056,6 @@ export function FarmMap({
                 }
               });
             }}
-            onRotateCommit={(degrees) => {
-              void updateBedBlock(farm.id, activeBlock.id, { rotationDeg: degrees }).then((result) => {
-                if (result && "error" in result && result.error) setMessage(result.error);
-                router.refresh();
-              });
-            }}
           />
         ) : (
           <div className="hidden xl:block" />
@@ -854,7 +1069,7 @@ export function FarmMap({
             <input
               value={bedName}
               onChange={(event) => setBedName(event.target.value)}
-              placeholder={`Bed ${beds.length + 1}`}
+              placeholder={`Bed ${sceneBeds.length + 1}`}
               className="mt-1 h-11 w-full rounded-lg border border-input bg-background px-3"
             />
           </label>
@@ -885,7 +1100,7 @@ export function FarmMap({
             {lengthMToDisplay(draft.lengthM, units)} {lengthUnitLabel(units)} by {widthCmToDisplay(draft.widthM * 100, units)} {widthUnitLabel(units)} · {formatSquareMetres(draftArea)}
           </p>
           <div className="flex gap-2 sm:col-span-2">
-            <button type="button" disabled={busy} onClick={() => void keepBed()} className="h-11 rounded-full bg-primary px-4 text-sm text-primary-foreground">
+            <button type="button" onClick={() => void keepBed()} className="h-11 rounded-full bg-primary px-4 text-sm text-primary-foreground">
               Keep this bed
             </button>
             <button type="button" onClick={() => setDraft(null)} className="h-11 rounded-full border border-border px-4 text-sm">
@@ -898,7 +1113,7 @@ export function FarmMap({
       <div>
         <p className="text-sm font-medium">Plantings</p>
         {planned.length === 0 ? (
-          <p className="mt-1 text-sm text-muted-foreground">Add flowers to the plan first. The map only plants what you've already chosen.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Add flowers to the plan first. The map only plants what you have already chosen.</p>
         ) : (
           <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
             {planned.map((flower) => (
@@ -921,9 +1136,9 @@ export function FarmMap({
         )}
       </div>
 
-      {blocks.length > 0 || looseBeds.length > 0 ? (
+      {sceneBlocks.length > 0 || looseBeds.length > 0 ? (
         <ul className="space-y-2 text-sm">
-          {blocks.map((block) => (
+          {sceneBlocks.map((block) => (
             <li key={block.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2">
               <button type="button" className="text-left" onClick={() => setSelectedBlock(block.id)}>
                 <strong>{block.name}</strong> · {block.bed_count} beds · {lengthMToDisplay(block.bed_length_m, units)} {lengthUnitLabel(units)} by {widthCmToDisplay(block.bed_width_cm, units)} {widthUnitLabel(units)}
@@ -931,7 +1146,7 @@ export function FarmMap({
             </li>
           ))}
           {looseBeds.map((bed) => {
-            const planted = plants.filter((plant) => plant.bed_id === bed.id);
+            const planted = scenePlants.filter((plant) => plant.bed_id === bed.id);
             return (
               <li key={bed.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2">
                 <span>
@@ -953,6 +1168,16 @@ export function FarmMap({
                   </button>
                   <button type="button" className="underline" onClick={() => void rotateSaved(bed, 15)}>
                     Turn +15°
+                  </button>
+                  <button
+                    type="button"
+                    className="underline"
+                    onClick={() => {
+                      setSceneBeds((rows) => rows.filter((item) => item.id !== bed.id));
+                      void deleteBed(farm.id, bed.id);
+                    }}
+                  >
+                    Remove
                   </button>
                 </span>
               </li>

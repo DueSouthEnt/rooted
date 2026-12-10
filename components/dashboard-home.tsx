@@ -55,6 +55,11 @@ export function DashboardHome({
             {hello}, {displayName}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">Here’s what the beds are doing, and what the sky is about to do.</p>
+          <p className="mt-2 text-sm">
+            <Link href="/flowers/how-to" className="underline">
+              New here? See how it works
+            </Link>
+          </p>
         </div>
         <Button nativeButton={false} render={<Link href={plantingHref} />} className="h-11">
           + New planting

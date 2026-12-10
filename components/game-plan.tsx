@@ -1,11 +1,14 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import Link from "next/link";
+import { PlantingDialog } from "@/components/planting-dialog";
 import { SowNowCard } from "@/components/sow-now";
 import { deletePlanting } from "@/lib/actions";
 import { formatDateShort } from "@/lib/dates";
+import type { Flower } from "@/lib/flower";
 import type { PlantingDates, SowSuggestion } from "@/lib/schedule";
+import type { SitePlan } from "@/lib/tasks";
 
 const METHOD: Record<string, string> = {
   indoor: "Under cover, then out",
@@ -23,24 +26,37 @@ export function GamePlan({
   suggestions,
   season,
   bedNames,
+  flowers,
+  site,
+  defaultBedLengthM = 15,
 }: {
   farmId: string;
   plantings: PlantingDates[];
   suggestions: SowSuggestion[];
   season: number;
   bedNames: Record<string, string>;
+  flowers: Flower[];
+  site: SitePlan | null;
+  defaultBedLengthM?: number;
 }) {
-  const [pending, startTransition] = useTransition();
   const [note, setNote] = useState("");
+  const [gone, setGone] = useState<string[]>([]);
+  const [dialog, setDialog] = useState<PlantingDates | null | "new">(null);
+  const visible = plantings.filter((planting) => !gone.includes(planting.id));
 
   return (
     <div className="space-y-5">
-      <div>
-        <p className="text-xs tracking-[0.16em] text-muted-foreground uppercase">Game plan · {season}</p>
-        <h1 className="font-heading text-4xl">Every planting</h1>
-        <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-          Add what the week suggests, then place each one on a bed in the year plan. The dates come from this farm’s frost dates.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-xs tracking-[0.16em] text-muted-foreground uppercase">Plantings · {season}</p>
+          <h1 className="font-heading text-4xl">Plantings</h1>
+          <p className="mt-1 max-w-xl text-sm text-muted-foreground">
+            Add what the week suggests, then place each one on a bed in the year plan. Open a row to change the dates.
+          </p>
+        </div>
+        <button type="button" className="h-11 rounded-full bg-primary px-4 text-sm text-primary-foreground" onClick={() => setDialog("new")} data-testid="open-planting-dialog">
+          Add a planting
+        </button>
       </div>
       <SowNowCard farmId={farmId} suggestions={suggestions} />
       <div className="overflow-x-auto rounded-2xl border border-border bg-card">
@@ -57,15 +73,19 @@ export function GamePlan({
             </tr>
           </thead>
           <tbody>
-            {plantings.length === 0 ? (
+            {visible.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-3 py-8 text-muted-foreground">
                   No plantings for {season} yet. The suggestions above are the ones that suit this week.
                 </td>
               </tr>
             ) : (
-              plantings.map((planting) => (
-                <tr key={planting.id} className="border-b last:border-0">
+              visible.map((planting) => (
+                <tr
+                  key={planting.id}
+                  className="cursor-pointer border-b last:border-0 hover:bg-secondary/40"
+                  onClick={() => setDialog(planting)}
+                >
                   <td className="px-3 py-3 font-medium">{planting.flowerName}</td>
                   <td className="px-3 py-3">{planting.variety}</td>
                   <td className="px-3 py-3">{METHOD[planting.method] ?? planting.method}</td>
@@ -74,10 +94,10 @@ export function GamePlan({
                     {planting.firstBloomYear > season ? `First bloom ${planting.firstBloomYear}` : `${formatDateShort(planting.bloomStart)} – ${formatDateShort(planting.bloomEnd)}`}
                   </td>
                   <td className="px-3 py-3">
-                    {planting.bedId ? (
-                      bedNames[planting.bedId] ?? "A bed"
+                    {(planting.bedIds && planting.bedIds.length ? planting.bedIds : planting.bedId ? [planting.bedId] : []).length ? (
+                      (planting.bedIds && planting.bedIds.length ? planting.bedIds : [planting.bedId as string]).map((id) => bedNames[id] ?? "A bed").join(", ")
                     ) : (
-                      <Link href={`/flowers/farms/${farmId}/timeline?group=bed&place=${planting.id}`} className="underline">
+                      <Link href={`/flowers/farms/${farmId}/timeline?group=bed&place=${planting.id}`} className="underline" onClick={(event) => event.stopPropagation()}>
                         Place on a bed
                       </Link>
                     )}
@@ -86,11 +106,14 @@ export function GamePlan({
                     <button
                       type="button"
                       className="text-sm underline"
-                      disabled={pending}
-                      onClick={() => {
-                        startTransition(async () => {
-                          const result = await deletePlanting(farmId, planting.id);
-                          if ("error" in result && typeof result.error === "string") setNote(result.error);
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setGone((current) => [...current, planting.id]);
+                        void deletePlanting(farmId, planting.id).then((result) => {
+                          if ("error" in result && typeof result.error === "string") {
+                            setGone((current) => current.filter((id) => id !== planting.id));
+                            setNote(result.error);
+                          }
                         });
                       }}
                     >
@@ -104,6 +127,23 @@ export function GamePlan({
         </table>
       </div>
       {note ? <p className="text-sm">{note}</p> : null}
+      <PlantingDialog
+        open={dialog !== null}
+        onOpenChange={(open) => {
+          if (!open) setDialog(null);
+        }}
+        farmId={farmId}
+        flowers={flowers}
+        site={site}
+        season={season}
+        defaultBedLengthM={defaultBedLengthM}
+        editing={dialog && dialog !== "new" ? dialog : null}
+        successionCount={
+          dialog && dialog !== "new" && dialog.successionGroup
+            ? plantings.filter((item) => item.successionGroup === dialog.successionGroup).length
+            : 1
+        }
+      />
     </div>
   );
 }

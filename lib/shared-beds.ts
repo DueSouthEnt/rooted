@@ -1,5 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { flowers as bundledFlowers } from "@/data/flowers";
+import { flowerBlockBedName } from "@/lib/bed-label";
 import { createClient } from "@/lib/supabase/server";
 import type { BedRectangle } from "@/lib/geo";
 import { layoutBeds, offsetLatLng, rotateMetres } from "@/lib/veg/bed-layout";
@@ -77,7 +78,7 @@ export async function loadSharedBoard(farmId: string): Promise<{
 
   const [{ data: flowerBeds }, { data: vegBeds }, { data: flowerPlantings }, { data: vegPlantings }, { data: links }, { data: crops }] =
     await Promise.all([
-      supabase.from("beds").select("id, name, length_cm, shared_bed_id").eq("farm_id", farmId).order("name"),
+      supabase.from("beds").select("id, name, length_cm, shared_bed_id, block_id, block_index").eq("farm_id", farmId).order("name"),
       supabase.from("veg_beds").select("id, label, length, block_id, shared_bed_id").eq("farm_id", farmId),
       supabase
         .from("plantings")
@@ -88,12 +89,14 @@ export async function loadSharedBoard(farmId: string): Promise<{
       supabase.from("veg_crops").select("id, name, cultivar").is("farm_id", null).order("name").limit(12),
     ]);
 
-  const [{ data: blocks }, { data: flowerNames }] = await Promise.all([
+  const [{ data: blocks }, { data: flowerBlocks }, { data: flowerNames }] = await Promise.all([
     supabase.from("veg_blocks").select("id, name").eq("farm_id", farmId),
+    supabase.from("bed_blocks").select("id, name").eq("farm_id", farmId),
       supabase.from("flowers").select("slug, common_name").order("common_name"),
   ]);
 
   const blockName = new Map((blocks ?? []).map((block) => [block.id as string, block.name as string]));
+  const flowerBlockName = new Map((flowerBlocks ?? []).map((block) => [block.id as string, block.name as string]));
   const cropName = new Map(
     (crops ?? []).map((crop) => [crop.id as string, `${crop.name as string}${crop.cultivar ? ` · ${crop.cultivar as string}` : ""}`]),
   );
@@ -170,7 +173,13 @@ export async function loadSharedBoard(farmId: string): Promise<{
     beds,
     flowerChoices: (flowerBeds ?? [])
       .filter((bed) => !bed.shared_bed_id)
-      .map((bed) => ({ id: bed.id as string, name: bed.name as string })),
+      .map((bed) => ({
+        id: bed.id as string,
+        name:
+          bed.block_id && bed.block_index
+            ? flowerBlockBedName(flowerBlockName.get(bed.block_id as string) ?? (bed.name as string), bed.block_index as number)
+            : (bed.name as string),
+      })),
     vegChoices: (vegBeds ?? [])
       .filter((bed) => !bed.shared_bed_id)
       .map((bed) => ({

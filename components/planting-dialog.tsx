@@ -25,6 +25,7 @@ export function PlantingDialog({
   onDeleted,
   onUnplaced,
   defaultBedLengthM = 15,
+  initialFlower = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -37,6 +38,7 @@ export function PlantingDialog({
   onDeleted?: (ids: string[]) => void;
   onUnplaced?: (id: string) => void;
   defaultBedLengthM?: number;
+  initialFlower?: Flower | null;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -59,6 +61,7 @@ export function PlantingDialog({
             onDeleted={onDeleted}
             onUnplaced={onUnplaced}
             defaultBedLengthM={defaultBedLengthM}
+            initialFlower={initialFlower}
             onDone={() => onOpenChange(false)}
           />
         ) : null}
@@ -78,6 +81,7 @@ function PlantingForm({
   onUnplaced,
   onDone,
   defaultBedLengthM,
+  initialFlower = null,
 }: {
   farmId: string;
   flowers: Flower[];
@@ -88,27 +92,30 @@ function PlantingForm({
   onDeleted?: (ids: string[]) => void;
   onUnplaced?: (id: string) => void;
   defaultBedLengthM: number;
+  initialFlower?: Flower | null;
   onDone: () => void;
 }) {
   const router = useRouter();
-  const initial = flowers.find((flower) => flower.slug === editing?.flowerSlug) ?? null;
-  const [query, setQuery] = useState(editing?.flowerName ?? "");
+  const preset = editing ? null : initialFlower;
+  const presetFields = preset ? fieldsForFlower(preset, site) : null;
+  const initial = flowers.find((flower) => flower.slug === editing?.flowerSlug) ?? preset;
+  const [query, setQuery] = useState(editing?.flowerName ?? preset?.commonName ?? "");
   const [flower, setFlower] = useState<Flower | null>(initial);
-  const [variety, setVariety] = useState(editing?.variety ?? "");
-  const [style, setStyle] = useState<SowStyle>(editing?.method === "indoor" ? "indoor" : "direct");
-  const [sowDate, setSowDate] = useState(editing?.nurseryStart ?? editing?.fieldDate ?? site?.lastSpringFrost ?? `${season}-03-01`);
-  const [daysInNursery, setDaysInNursery] = useState(editing?.daysInNursery ?? (editing?.nurseryStart ? diffDays(editing.nurseryStart, editing.fieldDate) : 28));
+  const [variety, setVariety] = useState(editing?.variety ?? presetFields?.variety ?? "");
+  const [style, setStyle] = useState<SowStyle>(editing ? (editing.method === "indoor" ? "indoor" : "direct") : presetFields?.style ?? "direct");
+  const [sowDate, setSowDate] = useState(editing?.nurseryStart ?? editing?.fieldDate ?? presetFields?.sow ?? site?.lastSpringFrost ?? `${season}-03-01`);
+  const [daysInNursery, setDaysInNursery] = useState(editing?.daysInNursery ?? (editing?.nurseryStart ? diffDays(editing.nurseryStart, editing.fieldDate) : presetFields?.daysInNursery ?? 28));
   const [fieldLock, setFieldLock] = useState<string | null>(editing?.fieldDate ?? null);
-  const [daysToMaturity, setDaysToMaturity] = useState(editing?.daysToMaturity ?? (editing ? diffDays(editing.fieldDate, editing.bloomStart) : initial?.daysFromPlantToBloom ?? 60));
+  const [daysToMaturity, setDaysToMaturity] = useState(editing?.daysToMaturity ?? (editing ? diffDays(editing.fieldDate, editing.bloomStart) : presetFields?.daysToMaturity ?? initial?.daysFromPlantToBloom ?? 60));
   const [bloomLock, setBloomLock] = useState<string | null>(editing?.bloomStart ?? null);
-  const [bloomWeeks, setBloomWeeks] = useState(editing?.bloomWeeks ?? (editing ? Math.max(1, Math.round((diffDays(editing.bloomStart, editing.bloomEnd) + 1) / 7)) : initial?.bloomWeeks ?? 8));
+  const [bloomWeeks, setBloomWeeks] = useState(editing?.bloomWeeks ?? (editing ? Math.max(1, Math.round((diffDays(editing.bloomStart, editing.bloomEnd) + 1) / 7)) : presetFields?.bloomWeeks ?? initial?.bloomWeeks ?? 8));
   const [endLock, setEndLock] = useState<string | null>(editing?.bloomEnd ?? null);
   const [bedsNeeded, setBedsNeeded] = useState(editing?.bedsNeeded ?? 1);
   const [bedLengthM, setBedLengthM] = useState(editing?.bedLengthM ?? defaultBedLengthM);
-  const [spacingCm, setSpacingCm] = useState(editing?.spacingCm ?? initial?.spacingCm ?? 25);
+  const [spacingCm, setSpacingCm] = useState(editing?.spacingCm ?? presetFields?.spacingCm ?? initial?.spacingCm ?? 25);
   const [notes, setNotes] = useState(editing?.notes ?? "");
-  const [successions, setSuccessions] = useState(1);
-  const [intervalWeeks, setIntervalWeeks] = useState(3);
+  const [successions, setSuccessions] = useState(presetFields?.successions ?? 1);
+  const [intervalWeeks, setIntervalWeeks] = useState(presetFields?.intervalWeeks ?? 3);
   const [error, setError] = useState("");
   const [clash, setClash] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -137,21 +144,18 @@ function PlantingForm({
   const along = spacingCm > 0 ? Math.floor((bedLengthM * 100) / spacingCm) : 0;
 
   function choose(next: Flower) {
+    const fields = fieldsForFlower(next, site, sowDate);
     setFlower(next);
     setQuery(next.commonName);
-    const scheduled = site ? scheduleFlower(next, site) : null;
-    const indoor = scheduled?.method === "indoor" || (next.indoorWeeksBeforeFrost != null && next.sowMethod !== "direct");
-    setStyle(indoor ? "indoor" : "direct");
-    const sow = scheduled?.nurseryStart ?? scheduled?.fieldDate ?? sowDate;
-    setSowDate(sow);
-    setDaysInNursery(scheduled?.nurseryStart ? Math.max(0, diffDays(scheduled.nurseryStart, scheduled.fieldDate)) : 28);
-    setDaysToMaturity(next.daysFromPlantToBloom);
-    setBloomWeeks(next.bloomWeeks);
-    setSpacingCm(next.spacingCm);
-    setVariety(scheduled?.variety ?? next.varieties.split(",")[0]?.trim() ?? "");
-    const defaults = successionDefaults(next);
-    setSuccessions(defaults.count);
-    setIntervalWeeks(defaults.intervalDays / 7);
+    setStyle(fields.style);
+    setSowDate(fields.sow);
+    setDaysInNursery(fields.daysInNursery);
+    setDaysToMaturity(fields.daysToMaturity);
+    setBloomWeeks(fields.bloomWeeks);
+    setSpacingCm(fields.spacingCm);
+    setVariety(fields.variety);
+    setSuccessions(fields.successions);
+    setIntervalWeeks(fields.intervalWeeks);
     setFieldLock(null);
     setBloomLock(null);
     setEndLock(null);
@@ -457,6 +461,23 @@ function PlantingForm({
       ) : null}
     </div>
   );
+}
+
+function fieldsForFlower(flower: Flower, site: SitePlan | null, fallbackSow = "") {
+  const scheduled = site ? scheduleFlower(flower, site) : null;
+  const indoor = scheduled?.method === "indoor" || (flower.indoorWeeksBeforeFrost != null && flower.sowMethod !== "direct");
+  const defaults = successionDefaults(flower);
+  return {
+    style: (indoor ? "indoor" : "direct") as SowStyle,
+    sow: scheduled?.nurseryStart ?? scheduled?.fieldDate ?? fallbackSow,
+    daysInNursery: scheduled?.nurseryStart ? Math.max(0, diffDays(scheduled.nurseryStart, scheduled.fieldDate)) : 28,
+    daysToMaturity: flower.daysFromPlantToBloom,
+    bloomWeeks: flower.bloomWeeks,
+    spacingCm: flower.spacingCm,
+    variety: scheduled?.variety ?? flower.varieties.split(",")[0]?.trim() ?? "",
+    successions: defaults.count,
+    intervalWeeks: defaults.intervalDays / 7,
+  };
 }
 
 function storedMethod(flower: Flower, style: SowStyle): PlantingMethod {

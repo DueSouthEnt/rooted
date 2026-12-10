@@ -1,14 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { OwnFlowerDialog } from "@/components/own-flower-dialog";
+import { PlantingDialog } from "@/components/planting-dialog";
 import { saveCrops, setCropStatus } from "@/lib/actions";
 import type { Flower } from "@/lib/flower";
 import { hardyLabel, lifeCycleLabel, vaseLifeLabel } from "@/lib/flower";
-import { fitLabel, starterMix, starterStory, type Recommendation } from "@/lib/recommend";
+import { fitLabel, scoreFlower, starterMix, starterStory, type Recommendation } from "@/lib/recommend";
 import type { CropRecord } from "@/lib/records";
 import type { SitePlan } from "@/lib/tasks";
 import { formatLength, formatTempRange, type Units } from "@/lib/units";
@@ -20,6 +22,8 @@ export function FlowerBoard({
   site,
   placeName,
   units,
+  season,
+  defaultBedLengthM = 15,
 }: {
   farmId: string;
   recommendations: Recommendation[];
@@ -27,15 +31,37 @@ export function FlowerBoard({
   site: SitePlan;
   placeName: string | null;
   units: Units;
+  season: number;
+  defaultBedLengthM?: number;
 }) {
-  const router = useRouter();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "great" | "care" | "risky" | "plan">("all");
-  const [busy, setBusy] = useState(false);
-  const selected = new Set(crops.map((crop) => crop.flower_slug));
+  const [planned, setPlanned] = useState(() => new Set(crops.map((crop) => crop.flower_slug)));
+  const [statuses, setStatuses] = useState<Record<string, "planting" | "established">>({});
+  const [planting, setPlanting] = useState<Flower | null>(null);
+  const [note, setNote] = useState("");
+  const [ownOpen, setOwnOpen] = useState(false);
+  const [editingOwn, setEditingOwn] = useState<Flower | null>(null);
+  const [extra, setExtra] = useState<Flower[]>([]);
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [replaced, setReplaced] = useState<Record<string, Flower>>({});
+  const selected = planned;
   const mix = useMemo(() => starterMix(recommendations), [recommendations]);
+  const listed = useMemo(() => {
+    const map = new Map<string, Recommendation>();
+    for (const item of recommendations) {
+      if (hidden.includes(item.flower.slug)) continue;
+      const flower = replaced[item.flower.slug] ?? item.flower;
+      map.set(flower.slug, flower === item.flower ? item : scoreFlower(flower, site));
+    }
+    for (const flower of extra) {
+      if (hidden.includes(flower.slug) || map.has(flower.slug)) continue;
+      map.set(flower.slug, scoreFlower(replaced[flower.slug] ?? flower, site));
+    }
+    return [...map.values()].sort((a, b) => b.score - a.score || a.flower.commonName.localeCompare(b.flower.commonName, "en-GB"));
+  }, [recommendations, extra, hidden, replaced, site]);
 
-  const visible = recommendations.filter((item) => {
+  const visible = listed.filter((item) => {
     const haystack = `${item.flower.commonName} ${item.flower.latinName}`.toLowerCase();
     if (query && !haystack.includes(query.toLowerCase())) return false;
     if (filter === "plan") return selected.has(item.flower.slug);
@@ -45,18 +71,30 @@ export function FlowerBoard({
     return true;
   });
 
-  async function add(slugs: string[]) {
-    setBusy(true);
-    await saveCrops(farmId, slugs, "add");
-    setBusy(false);
-    router.refresh();
+  function add(slugs: string[]) {
+    const previous = new Set(planned);
+    setPlanned((current) => new Set([...current, ...slugs]));
+    void saveCrops(farmId, slugs, "add").then((result) => {
+      if (result?.error) {
+        setPlanned(previous);
+        setNote(result.error);
+      }
+    });
   }
 
-  async function remove(slug: string) {
-    setBusy(true);
-    await saveCrops(farmId, [slug], "remove");
-    setBusy(false);
-    router.refresh();
+  function remove(slug: string) {
+    const previous = new Set(planned);
+    setPlanned((current) => {
+      const next = new Set(current);
+      next.delete(slug);
+      return next;
+    });
+    void saveCrops(farmId, [slug], "remove").then((result) => {
+      if (result?.error) {
+        setPlanned(previous);
+        setNote(result.error);
+      }
+    });
   }
 
   return (
@@ -72,13 +110,16 @@ export function FlowerBoard({
             </li>
           ))}
         </ul>
-        <Button className="mt-4 h-11" disabled={busy || mix.length === 0} onClick={() => add(mix.map((item) => item.flower.slug))}>
-          Add this mix
+        <Button className="mt-4 h-11" disabled={mix.length === 0} onClick={() => add(mix.map((item) => item.flower.slug))}>
+          Grow this mix
         </Button>
       </section>
 
       <div className="flex flex-col gap-3 sm:flex-row">
         <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search flowers" className="h-11" />
+        <Button type="button" variant="outline" className="h-11" onClick={() => { setEditingOwn(null); setOwnOpen(true); }}>
+          Add your own flower
+        </Button>
         <div className="flex flex-wrap gap-2">
           {(
             [
@@ -86,7 +127,7 @@ export function FlowerBoard({
               ["great", "Safe bets"],
               ["care", "Needs a hand"],
               ["risky", "Gambles"],
-              ["plan", "On the plan"],
+              ["plan", "Growing this year"],
             ] as const
           ).map(([value, label]) => (
             <button
@@ -112,17 +153,54 @@ export function FlowerBoard({
             item={item}
             units={units}
             onPlan={selected.has(item.flower.slug)}
-            crop={crops.find((crop) => crop.flower_slug === item.flower.slug)}
-            busy={busy}
             onAdd={() => add([item.flower.slug])}
             onRemove={() => remove(item.flower.slug)}
+            onPlant={() => setPlanting(item.flower)}
+            onEdit={item.flower.userCreated ? () => { setEditingOwn(item.flower); setOwnOpen(true); } : undefined}
+            infoHref={`/flowers/farms/${farmId}/flowers/${item.flower.slug}`}
+            status={statuses[item.flower.slug] ?? crops.find((crop) => crop.flower_slug === item.flower.slug)?.status}
             onStatus={(status) => {
-              void setCropStatus(farmId, item.flower.slug, status).then(() => router.refresh());
+              const previous = statuses[item.flower.slug] ?? crops.find((crop) => crop.flower_slug === item.flower.slug)?.status ?? "planting";
+              setStatuses((current) => ({ ...current, [item.flower.slug]: status }));
+              void setCropStatus(farmId, item.flower.slug, status).then((result) => {
+                if (result?.error) {
+                  setStatuses((current) => ({ ...current, [item.flower.slug]: previous }));
+                  setNote(result.error);
+                }
+              });
             }}
           />
         ))}
       </ul>
       {visible.length === 0 ? <p className="text-sm text-muted-foreground">Nothing matches. Try a plainer word, like cosmos.</p> : null}
+      {note ? <p className="text-sm text-destructive">{note}</p> : null}
+      <PlantingDialog
+        open={planting !== null}
+        onOpenChange={(open) => {
+          if (!open) setPlanting(null);
+        }}
+        farmId={farmId}
+        flowers={listed.map((item) => item.flower)}
+        site={site}
+        season={season}
+        defaultBedLengthM={defaultBedLengthM}
+        initialFlower={planting}
+      />
+      <OwnFlowerDialog
+        open={ownOpen}
+        farmId={farmId}
+        flower={editingOwn}
+        onOpenChange={setOwnOpen}
+        onSaved={(flower) => {
+          setReplaced((current) => ({ ...current, [flower.slug]: flower }));
+          setExtra((current) => (current.some((item) => item.slug === flower.slug) || recommendations.some((item) => item.flower.slug === flower.slug) ? current : [...current, flower]));
+          setOwnOpen(false);
+        }}
+        onDeleted={(slug) => {
+          setHidden((current) => [...current, slug]);
+          setOwnOpen(false);
+        }}
+      />
     </div>
   );
 }
@@ -131,19 +209,23 @@ function FlowerRow({
   item,
   units,
   onPlan,
-  crop,
-  busy,
+  status,
   onAdd,
   onRemove,
+  onPlant,
+  onEdit,
+  infoHref,
   onStatus,
 }: {
   item: Recommendation;
   units: Units;
   onPlan: boolean;
-  crop?: CropRecord;
-  busy: boolean;
+  status?: "planting" | "established";
   onAdd: () => void;
   onRemove: () => void;
+  onPlant: () => void;
+  onEdit?: () => void;
+  infoHref: string;
   onStatus: (status: "planting" | "established") => void;
 }) {
   const flower = item.flower;
@@ -154,9 +236,13 @@ function FlowerRow({
         <div>
           <div className="flex items-center gap-2">
             <span className="size-3 rounded-full" style={{ background: flower.colour }} />
-            <h3 className="font-heading text-xl">{flower.commonName}</h3>
+            <h3 className="font-heading text-xl">
+              <Link href={infoHref} className="underline-offset-2 hover:underline">
+                {flower.commonName}
+              </Link>
+            </h3>
           </div>
-          <p className="text-sm text-muted-foreground italic">{flower.latinName}</p>
+          <p className="text-sm text-muted-foreground italic">{flower.userCreated ? "Your flower" : flower.latinName}</p>
         </div>
         <Badge variant="secondary">{fitLabel(item.fit)}</Badge>
       </div>
@@ -178,21 +264,24 @@ function FlowerRow({
       <p className="mt-1 text-sm">{flower.notes}</p>
       {flower.caution ? <p className="mt-1 text-sm text-destructive">{flower.caution}</p> : null}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {onPlan ? (
-          <Button type="button" variant="outline" className="h-11" disabled={busy} onClick={onRemove}>
-            Take off the plan
-          </Button>
-        ) : (
-          <Button type="button" className="h-11" disabled={busy} onClick={onAdd}>
-            Add to the plan
-          </Button>
-        )}
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" className="size-4" checked={onPlan} onChange={(event) => (event.target.checked ? onAdd() : onRemove())} />
+          Growing this year
+        </label>
+        <button type="button" className="h-11 rounded-full bg-primary px-4 text-sm text-primary-foreground" onClick={onPlant}>
+          Add to Plantings
+        </button>
+        {onEdit ? (
+          <button type="button" className="h-11 rounded-full border border-border px-4 text-sm" onClick={onEdit}>
+            Edit
+          </button>
+        ) : null}
         {onPlan && (flower.lifeCycle === "perennial" || flower.lifeCycle === "shrub" || flower.lifeCycle === "bulb" || flower.biennialSummerSow) ? (
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
               className="size-4"
-              checked={crop?.status === "established"}
+              checked={status === "established"}
               onChange={(event) => onStatus(event.target.checked ? "established" : "planting")}
             />
             Already in the ground
