@@ -70,6 +70,7 @@ export function Shell({
     {
       title: "Operations",
       links: [
+        { href: "/flowers/how-to", label: "How to use" },
         { href: "/flowers/guide", label: "What the words mean" },
         { href: "/settings", label: "Settings" },
       ],

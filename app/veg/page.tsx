@@ -111,6 +111,11 @@ async function OverviewContent() {
           <div className="order-2 flex flex-col justify-center px-5 py-5 lg:order-1 lg:px-7 lg:py-6">
             <WeekGreeting farm={farm} />
             <p className="mt-2 text-sm text-muted-foreground">Season {season}</p>
+            <p className="mt-1 text-sm">
+              <Link href="/veg/how-to" className="underline">
+                New here? See how it works
+              </Link>
+            </p>
             <div className="mt-4 flex flex-wrap gap-2">
               <Link href="/veg/plan" className="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground">
                 Add planting

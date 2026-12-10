@@ -5,11 +5,12 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { OwnFlowerDialog } from "@/components/own-flower-dialog";
 import { PlantingDialog } from "@/components/planting-dialog";
 import { saveCrops, setCropStatus } from "@/lib/actions";
 import type { Flower } from "@/lib/flower";
 import { hardyLabel, lifeCycleLabel, vaseLifeLabel } from "@/lib/flower";
-import { fitLabel, starterMix, starterStory, type Recommendation } from "@/lib/recommend";
+import { fitLabel, scoreFlower, starterMix, starterStory, type Recommendation } from "@/lib/recommend";
 import type { CropRecord } from "@/lib/records";
 import type { SitePlan } from "@/lib/tasks";
 import { formatLength, formatTempRange, type Units } from "@/lib/units";
@@ -39,10 +40,28 @@ export function FlowerBoard({
   const [statuses, setStatuses] = useState<Record<string, "planting" | "established">>({});
   const [planting, setPlanting] = useState<Flower | null>(null);
   const [note, setNote] = useState("");
+  const [ownOpen, setOwnOpen] = useState(false);
+  const [editingOwn, setEditingOwn] = useState<Flower | null>(null);
+  const [extra, setExtra] = useState<Flower[]>([]);
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [replaced, setReplaced] = useState<Record<string, Flower>>({});
   const selected = planned;
   const mix = useMemo(() => starterMix(recommendations), [recommendations]);
+  const listed = useMemo(() => {
+    const map = new Map<string, Recommendation>();
+    for (const item of recommendations) {
+      if (hidden.includes(item.flower.slug)) continue;
+      const flower = replaced[item.flower.slug] ?? item.flower;
+      map.set(flower.slug, flower === item.flower ? item : scoreFlower(flower, site));
+    }
+    for (const flower of extra) {
+      if (hidden.includes(flower.slug) || map.has(flower.slug)) continue;
+      map.set(flower.slug, scoreFlower(replaced[flower.slug] ?? flower, site));
+    }
+    return [...map.values()].sort((a, b) => b.score - a.score || a.flower.commonName.localeCompare(b.flower.commonName, "en-GB"));
+  }, [recommendations, extra, hidden, replaced, site]);
 
-  const visible = recommendations.filter((item) => {
+  const visible = listed.filter((item) => {
     const haystack = `${item.flower.commonName} ${item.flower.latinName}`.toLowerCase();
     if (query && !haystack.includes(query.toLowerCase())) return false;
     if (filter === "plan") return selected.has(item.flower.slug);
@@ -98,6 +117,9 @@ export function FlowerBoard({
 
       <div className="flex flex-col gap-3 sm:flex-row">
         <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search flowers" className="h-11" />
+        <Button type="button" variant="outline" className="h-11" onClick={() => { setEditingOwn(null); setOwnOpen(true); }}>
+          Add your own flower
+        </Button>
         <div className="flex flex-wrap gap-2">
           {(
             [
@@ -134,6 +156,7 @@ export function FlowerBoard({
             onAdd={() => add([item.flower.slug])}
             onRemove={() => remove(item.flower.slug)}
             onPlant={() => setPlanting(item.flower)}
+            onEdit={item.flower.userCreated ? () => { setEditingOwn(item.flower); setOwnOpen(true); } : undefined}
             infoHref={`/flowers/farms/${farmId}/flowers/${item.flower.slug}`}
             status={statuses[item.flower.slug] ?? crops.find((crop) => crop.flower_slug === item.flower.slug)?.status}
             onStatus={(status) => {
@@ -157,11 +180,26 @@ export function FlowerBoard({
           if (!open) setPlanting(null);
         }}
         farmId={farmId}
-        flowers={recommendations.map((item) => item.flower)}
+        flowers={listed.map((item) => item.flower)}
         site={site}
         season={season}
         defaultBedLengthM={defaultBedLengthM}
         initialFlower={planting}
+      />
+      <OwnFlowerDialog
+        open={ownOpen}
+        farmId={farmId}
+        flower={editingOwn}
+        onOpenChange={setOwnOpen}
+        onSaved={(flower) => {
+          setReplaced((current) => ({ ...current, [flower.slug]: flower }));
+          setExtra((current) => (current.some((item) => item.slug === flower.slug) || recommendations.some((item) => item.flower.slug === flower.slug) ? current : [...current, flower]));
+          setOwnOpen(false);
+        }}
+        onDeleted={(slug) => {
+          setHidden((current) => [...current, slug]);
+          setOwnOpen(false);
+        }}
       />
     </div>
   );
@@ -175,6 +213,7 @@ function FlowerRow({
   onAdd,
   onRemove,
   onPlant,
+  onEdit,
   infoHref,
   onStatus,
 }: {
@@ -185,6 +224,7 @@ function FlowerRow({
   onAdd: () => void;
   onRemove: () => void;
   onPlant: () => void;
+  onEdit?: () => void;
   infoHref: string;
   onStatus: (status: "planting" | "established") => void;
 }) {
@@ -202,7 +242,7 @@ function FlowerRow({
               </Link>
             </h3>
           </div>
-          <p className="text-sm text-muted-foreground italic">{flower.latinName}</p>
+          <p className="text-sm text-muted-foreground italic">{flower.userCreated ? "Your flower" : flower.latinName}</p>
         </div>
         <Badge variant="secondary">{fitLabel(item.fit)}</Badge>
       </div>
@@ -231,6 +271,11 @@ function FlowerRow({
         <button type="button" className="h-11 rounded-full bg-primary px-4 text-sm text-primary-foreground" onClick={onPlant}>
           Add to Plantings
         </button>
+        {onEdit ? (
+          <button type="button" className="h-11 rounded-full border border-border px-4 text-sm" onClick={onEdit}>
+            Edit
+          </button>
+        ) : null}
         {onPlan && (flower.lifeCycle === "perennial" || flower.lifeCycle === "shrub" || flower.lifeCycle === "bulb" || flower.biennialSummerSow) ? (
           <label className="flex items-center gap-2 text-sm">
             <input

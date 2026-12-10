@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   CalendarDays,
   CalendarRange,
+  BookOpen,
   LayoutDashboard,
   Leaf,
   ListChecks,
@@ -31,6 +32,7 @@ const NAV = [
   { href: "/veg/crops", label: "Crops", icon: Leaf },
   { href: "/veg/harvest", label: "Harvest", icon: Wheat },
   { href: "/veg/settings", label: "Frost dates", icon: MapPin },
+  { href: "/veg/how-to", label: "How to use", icon: BookOpen },
 ];
 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {

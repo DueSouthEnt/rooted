@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import type { Flower } from "@/lib/flower";
 import { isRhsRating } from "@/lib/hardiness";
 import { flowerBlockBedName } from "@/lib/bed-label";
+import { buildOwnFlower, missingOwnFlowerTable, type OwnFlowerDraft } from "@/lib/own-flower";
 import { blockCountError, packedSpanM, reflowBlock } from "@/lib/blocks";
 import { assignedBeds, freeBedIds, groundSpan } from "@/lib/occupancy";
 import { followFlowerOutline, sharedRoomForFlower } from "@/lib/shared-beds";
@@ -337,6 +338,39 @@ export async function saveCrops(farmId: string, slugs: string[], mode: "add" | "
 function defaultStatus(flower: Flower | undefined): "planting" | "established" {
   if (!flower) return "planting";
   return "planting";
+}
+
+export async function saveOwnFlower(farmId: string, draft: OwnFlowerDraft) {
+  const built = buildOwnFlower(draft);
+  if ("error" in built) return { error: built.error };
+  const { supabase } = await requireUser();
+  const { error } = await supabase.from("farm_flowers").upsert(
+    { farm_id: farmId, slug: built.flower.slug, data: built.flower, updated_at: new Date().toISOString() },
+    { onConflict: "farm_id,slug" },
+  );
+  if (error) {
+    if (missingOwnFlowerTable(error)) {
+      return { error: "Your own flowers are not switched on yet. The database update still needs to be run." };
+    }
+    return { error: "Could not save that flower." };
+  }
+  settleFarm(farmId);
+  return { flower: built.flower };
+}
+
+export async function deleteOwnFlower(farmId: string, slug: string) {
+  if (!slug.startsWith("own-")) return { error: "Only a flower you added yourself can be removed." };
+  const { supabase } = await requireUser();
+  const removed = await supabase.from("farm_flowers").delete().eq("farm_id", farmId).eq("slug", slug);
+  if (removed.error) {
+    if (missingOwnFlowerTable(removed.error)) {
+      return { error: "Your own flowers are not switched on yet. The database update still needs to be run." };
+    }
+    return { error: "Could not delete that flower." };
+  }
+  await supabase.from("farm_crops").delete().eq("farm_id", farmId).eq("flower_slug", slug);
+  settleFarm(farmId);
+  return { ok: true as const };
 }
 
 export async function setCropStatus(farmId: string, slug: string, status: "planting" | "established"): Promise<{ error?: string }> {
