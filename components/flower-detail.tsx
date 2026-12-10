@@ -38,7 +38,7 @@ export function FlowerDetail({
         <p className="text-sm text-muted-foreground italic">{flower.latinName}</p>
       </header>
       <button type="button" className="h-11 rounded-full bg-primary px-4 text-sm text-primary-foreground" onClick={() => setOpen(true)}>
-        Add planting
+        Add to Plantings
       </button>
       <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
         <Fact label="Life" value={`${lifeCycleLabel(flower.lifeCycle)} · ${hardyLabel(flower.hardyClass)} · ${flower.rhs}`} />

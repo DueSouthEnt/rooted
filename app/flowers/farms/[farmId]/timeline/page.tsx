@@ -3,13 +3,17 @@ import { diffDays, todayISO } from "@/lib/dates";
 import { toPlantingDates } from "@/lib/plan-view";
 import { recommend } from "@/lib/recommend";
 import { readStandardBedLength } from "@/lib/veg/standard-length";
-import { loadFarm, loadPlantings, loadProfile } from "@/lib/records";
+import { loadFarm, loadPlantingsFor, loadProfile } from "@/lib/records";
 import { scheduleFlower, sowNow } from "@/lib/schedule";
 
 export default async function TimelinePage({ params }: { params: Promise<{ farmId: string }> }) {
   const { farmId } = await params;
-  const [loaded, profile] = await Promise.all([loadFarm(farmId), loadProfile()]);
-  const rows = await loadPlantings(loaded.supabase, farmId);
+  const [loaded, profile, rows, defaultBedLengthM] = await Promise.all([
+    loadFarm(farmId),
+    loadProfile(),
+    loadPlantingsFor(farmId),
+    readStandardBedLength(farmId),
+  ]);
   const plantings = rows.flatMap((row) => {
     const dates = toPlantingDates(row, loaded.flowers);
     return dates ? [dates] : [];
@@ -41,7 +45,7 @@ export default async function TimelinePage({ params }: { params: Promise<{ farmI
       flowers={loaded.flowers}
       site={loaded.site}
       season={loaded.farm.season_year}
-      defaultBedLengthM={await readStandardBedLength(farmId)}
+      defaultBedLengthM={defaultBedLengthM}
       units={profile.units === "imperial" ? "imperial" : "metric"}
       today={todayISO()}
       lastSpring={

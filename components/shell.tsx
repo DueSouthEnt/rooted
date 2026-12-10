@@ -50,11 +50,11 @@ export function Shell({
       links: [{ href: farmId ? `/flowers?farm=${farmId}` : "/flowers", label: "Dashboard" }],
     },
     {
-      title: "The year",
+      title: "This season",
       links: base
         ? [
-            { href: `${base}/plants`, label: "Plants" },
-            { href: `${base}/plan`, label: "Game plan" },
+            { href: `${base}/flowers`, label: "What will grow" },
+            { href: `${base}/plan`, label: "Plantings" },
             { href: `${base}/timeline`, label: "Year plan" },
             { href: `${base}/harvest`, label: "Harvest" },
             { href: `${base}/week`, label: "Tasks" },
@@ -66,10 +66,6 @@ export function Shell({
       links: base
         ? [{ href: `${base}/map`, label: "Farm map" }]
         : [],
-    },
-    {
-      title: "Flowers",
-      links: base ? [{ href: `${base}/flowers`, label: "What will grow" }] : [],
     },
     {
       title: "Operations",
@@ -84,7 +80,7 @@ export function Shell({
     ? [
         { href: `/flowers?farm=${farmId}`, label: "Home" },
         { href: `${base}/timeline`, label: "Year" },
-        { href: `${base}/plan`, label: "Plan" },
+        { href: `${base}/plan`, label: "Plantings" },
         { href: `${base}/map`, label: "Map" },
         { href: `${base}/week`, label: "Tasks" },
       ]
@@ -128,11 +124,15 @@ export function Shell({
                 <p className="px-3 text-[11px] tracking-[0.16em] text-[#e7d3bc] uppercase">{group.title}</p>
                 <div className="mt-1 flex flex-col gap-0.5">
                   {group.links.map((link) => {
-                    const active = link.href === pathname || (link.href.startsWith("/flowers?") && pathname === "/flowers");
+                    const active =
+                      (link.href.startsWith("/flowers?") && pathname === "/flowers") ||
+                      pathname === link.href ||
+                      (link.href.endsWith("/flowers") && pathname.startsWith(`${link.href}/`));
                     return (
                       <Link
                         key={link.href + link.label}
                         href={link.href}
+                        prefetch
                         className={
                           active
                             ? "rounded-lg bg-[#f4efe4] px-3 py-2 text-[#2c4034]"
@@ -158,6 +158,7 @@ export function Shell({
               <Link
                 key={link.label}
                 href={link.href}
+                prefetch
                 className={active ? "px-1 py-3 text-center text-xs font-medium text-primary" : "px-1 py-3 text-center text-xs text-muted-foreground"}
               >
                 {link.label}

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
 import { flowers as bundledFlowers } from "@/data/flowers";
 import type { Flower } from "@/lib/flower";
@@ -119,14 +120,23 @@ export interface TaskRecord {
   season_year: number;
 }
 
-export async function requireUser() {
-  const supabase = await createClient();
+/** One Supabase client for this request, shared by the layout and the page. */
+export const getSupabase = cache(async () => createClient());
+
+/** Checked once per request, even when the layout and the page both ask. */
+export const getSessionUser = cache(async () => {
+  const supabase = await getSupabase();
   const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user) redirect("/login");
-  return { supabase, user: data.user };
+  return { supabase, user: data.user ?? null, error };
+});
+
+export async function requireUser() {
+  const { supabase, user } = await getSessionUser();
+  if (!user) redirect("/login");
+  return { supabase, user };
 }
 
-export async function loadProfile() {
+export const loadProfile = cache(async function loadProfile() {
   const { supabase, user } = await requireUser();
   const full = await supabase
     .from("profiles")
@@ -148,9 +158,16 @@ export async function loadProfile() {
     approved,
     isAdmin,
   } as const;
-}
+});
 
-export async function loadFlowers(supabase: Awaited<ReturnType<typeof createClient>>) {
+type FlowerCatalogue = { flowers: Flower[]; source: "bundled" | "database" };
+
+/** The catalogue is the same for every account, so a warm server keeps it for ten minutes. */
+const FLOWER_CATALOGUE_MS = 10 * 60 * 1000;
+let flowerCatalogue: { at: number; value: FlowerCatalogue } | null = null;
+
+export async function loadFlowers(supabase: Awaited<ReturnType<typeof createClient>>): Promise<FlowerCatalogue> {
+  if (flowerCatalogue && Date.now() - flowerCatalogue.at < FLOWER_CATALOGUE_MS) return flowerCatalogue.value;
   const { data, error } = await supabase.from("flowers").select("data");
   if (error || !data?.length) {
     return { flowers: bundledFlowers, source: "bundled" as const };
@@ -159,10 +176,12 @@ export async function loadFlowers(supabase: Awaited<ReturnType<typeof createClie
     .map((row) => row.data as Flower)
     .filter((flower) => flower && typeof flower.slug === "string");
   if (parsed.length < 50) return { flowers: bundledFlowers, source: "bundled" as const };
-  return {
+  const value: FlowerCatalogue = {
     flowers: parsed.sort((a, b) => a.commonName.localeCompare(b.commonName, "en-GB")),
     source: "database" as const,
   };
+  flowerCatalogue = { at: Date.now(), value };
+  return value;
 }
 
 export function farmToSite(farm: FarmRecord): SitePlan | null {
@@ -198,30 +217,38 @@ export function farmToSite(farm: FarmRecord): SitePlan | null {
 }
 
 export async function loadFarm(farmId: string) {
-  const { supabase, user } = await requireUser();
-  const { data, error } = await supabase.from("farms").select("*").eq("id", farmId).maybeSingle();
-  if (error) throw new Error(error.message);
-  if (!data) notFound();
-  const farm = data as FarmRecord;
-  const [{ data: crops }, { data: beds }, { data: plants }, { data: blocks }, catalogue] = await Promise.all([
-    supabase.from("farm_crops").select("*").eq("farm_id", farmId),
-    supabase.from("beds").select("*").eq("farm_id", farmId).order("block_index"),
+  const supabase = await getSupabase();
+  const [session, farmResult, cropsRes, bedsRes, plantsRes, blocksRes, catalogue] = await Promise.all([
+    getSessionUser(),
+    supabase.from("farms").select("*").eq("id", farmId).maybeSingle(),
+    supabase.from("farm_crops").select("id, flower_slug, status, successions").eq("farm_id", farmId),
+    supabase.from("beds").select("id, name, length_cm, width_cm, bed_kind, position_x, position_y, geometry, block_id, block_index").eq("farm_id", farmId).order("block_index"),
     supabase.from("bed_plants").select("id, bed_id, flower_slug"),
-    supabase.from("bed_blocks").select("*").eq("farm_id", farmId).order("name"),
+    supabase.from("bed_blocks").select("id, farm_id, area_name, name, bed_length_m, bed_width_cm, path_width_cm, bed_count, rotation_deg, origin, along_sign, across_sign, season_year").eq("farm_id", farmId).order("name"),
     loadFlowers(supabase),
   ]);
+  if (!session.user) redirect("/login");
+  if (farmResult.error) throw new Error(farmResult.error.message);
+  if (!farmResult.data) notFound();
+  const farm = farmResult.data as FarmRecord;
   return {
     supabase,
-    user,
+    user: session.user,
     farm,
-    crops: (crops ?? []) as CropRecord[],
-    beds: (beds ?? []) as BedRecord[],
-    blocks: (blocks ?? []) as BlockRecord[],
-    plants: (plants ?? []) as BedPlantRecord[],
+    crops: (cropsRes.data ?? []) as CropRecord[],
+    beds: (bedsRes.data ?? []) as BedRecord[],
+    blocks: (blocksRes.data ?? []) as BlockRecord[],
+    plants: (plantsRes.data ?? []) as BedPlantRecord[],
     flowers: catalogue.flowers,
     catalogueSource: catalogue.source,
     site: farmToSite(farm),
   };
+}
+
+/** Plantings for a farm, started on its own so a page can run it beside loadFarm. */
+export async function loadPlantingsFor(farmId: string) {
+  const supabase = await getSupabase();
+  return loadPlantings(supabase, farmId);
 }
 
 export async function loadPlantings(supabase: Awaited<ReturnType<typeof createClient>>, farmId: string) {

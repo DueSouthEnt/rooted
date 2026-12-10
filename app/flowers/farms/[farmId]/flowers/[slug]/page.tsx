@@ -5,7 +5,11 @@ import { readStandardBedLength } from "@/lib/veg/standard-length";
 
 export default async function FlowerInfoPage({ params }: { params: Promise<{ farmId: string; slug: string }> }) {
   const { farmId, slug } = await params;
-  const [{ flowers, site, farm }, profile] = await Promise.all([loadFarm(farmId), loadProfile()]);
+  const [{ flowers, site, farm }, profile, defaultBedLengthM] = await Promise.all([
+    loadFarm(farmId),
+    loadProfile(),
+    readStandardBedLength(farmId),
+  ]);
   const flower = flowers.find((item) => item.slug === slug);
   if (!flower) notFound();
   return (
@@ -15,7 +19,7 @@ export default async function FlowerInfoPage({ params }: { params: Promise<{ far
       site={site}
       season={farm.season_year}
       units={profile.units === "imperial" ? "imperial" : "metric"}
-      defaultBedLengthM={await readStandardBedLength(farm.id)}
+      defaultBedLengthM={defaultBedLengthM}
     />
   );
 }

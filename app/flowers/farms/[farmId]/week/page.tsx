@@ -3,12 +3,16 @@ import { Disclaimer } from "@/components/disclaimer";
 import { EmptyFlourish, PageHeader } from "@/components/floral";
 import { TaskList } from "@/components/task-list";
 import { rebuildCalendar, updateSeasonYear } from "@/lib/actions";
-import { loadFarm, loadTasks } from "@/lib/records";
+import { getSupabase, loadFarm, loadTasks, type TaskRecord } from "@/lib/records";
 
 export default async function WeekPage({ params }: { params: Promise<{ farmId: string }> }) {
   const { farmId } = await params;
-  const loaded = await loadFarm(farmId);
-  let tasks = loaded.site ? await loadTasks(loaded.supabase, farmId, loaded.farm.season_year) : [];
+  const supabase = await getSupabase();
+  const [loaded, taskRes] = await Promise.all([
+    loadFarm(farmId),
+    supabase.from("tasks").select("*").eq("farm_id", farmId).order("due_date"),
+  ]);
+  let tasks = ((taskRes.data ?? []) as TaskRecord[]).filter((task) => task.season_year === loaded.farm.season_year);
   if (tasks.length === 0 && loaded.crops.length > 0 && loaded.site) {
     await rebuildCalendar(farmId);
     tasks = await loadTasks(loaded.supabase, farmId, loaded.farm.season_year);
@@ -52,7 +56,7 @@ export default async function WeekPage({ params }: { params: Promise<{ farmId: s
       </div>
       {loaded.crops.length === 0 ? (
         <p className="text-sm">
-          Add flowers and we'll write the list.{" "}
+          Choose flowers you are growing this year and the list fills in.{" "}
           <Link className="underline" href={`/flowers/farms/${farmId}/flowers`}>
             Choose some
           </Link>

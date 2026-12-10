@@ -92,7 +92,7 @@ export function FlowerBoard({
           ))}
         </ul>
         <Button className="mt-4 h-11" disabled={mix.length === 0} onClick={() => add(mix.map((item) => item.flower.slug))}>
-          Add this mix
+          Grow this mix
         </Button>
       </section>
 
@@ -105,7 +105,7 @@ export function FlowerBoard({
               ["great", "Safe bets"],
               ["care", "Needs a hand"],
               ["risky", "Gambles"],
-              ["plan", "On the plan"],
+              ["plan", "Growing this year"],
             ] as const
           ).map(([value, label]) => (
             <button
@@ -224,17 +224,12 @@ function FlowerRow({
       <p className="mt-1 text-sm">{flower.notes}</p>
       {flower.caution ? <p className="mt-1 text-sm text-destructive">{flower.caution}</p> : null}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {onPlan ? (
-          <Button type="button" variant="outline" className="h-11" onClick={onRemove}>
-            Take off the plan
-          </Button>
-        ) : (
-          <Button type="button" className="h-11" onClick={onAdd}>
-            Add to the plan
-          </Button>
-        )}
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" className="size-4" checked={onPlan} onChange={(event) => (event.target.checked ? onAdd() : onRemove())} />
+          Growing this year
+        </label>
         <button type="button" className="h-11 rounded-full bg-primary px-4 text-sm text-primary-foreground" onClick={onPlant}>
-          Add planting
+          Add to Plantings
         </button>
         {onPlan && (flower.lifeCycle === "perennial" || flower.lifeCycle === "shrub" || flower.lifeCycle === "bulb" || flower.biennialSummerSow) ? (
           <label className="flex items-center gap-2 text-sm">

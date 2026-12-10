@@ -1,7 +1,11 @@
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { FarmMap } from "@/components/farm-map";
 import { EmptyFlourish, PageHeader } from "@/components/floral";
 import { loadFarm, loadProfile } from "@/lib/records";
+
+const FarmMap = dynamic(() => import("@/components/farm-map").then((mod) => mod.FarmMap), {
+  loading: () => <div className="h-[68dvh] min-h-80 rounded-2xl border border-border bg-card" aria-busy="true" />,
+});
 
 export default async function FarmMapPage({ params }: { params: Promise<{ farmId: string }> }) {
   const { farmId } = await params;

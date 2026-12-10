@@ -14,7 +14,7 @@ import { successionWindows } from "@/lib/succession";
 import { isPlantingMethod, shiftDates, tasksForPlanting, type PlantingDates, type PlantingMethod } from "@/lib/schedule";
 import type { BedRectangle, FarmBoundary, LngLat } from "@/lib/geo";
 import { OUTLINE_MESSAGE, destination, isBedRectangle, isFarmBoundary, rectangleRing, ringOutsideOutline, shiftLngLat, toCentimetres } from "@/lib/geo";
-import { loadFarm, loadPlantings, loadProfile, requireUser, type FarmRecord, type PlantingRecord } from "@/lib/records";
+import { getSupabase, loadFarm, loadPlantings, loadProfile, requireUser, type FarmRecord, type PlantingRecord } from "@/lib/records";
 import { farmToSite } from "@/lib/records";
 import { notifyNewSignup } from "@/lib/notify";
 import { createClient } from "@/lib/supabase/server";
@@ -1196,10 +1196,29 @@ export async function clearMyPlantingsAction(): Promise<{ ok: true; removed: num
 }
 
 export async function listFarms() {
-  const { supabase, user, displayName, units } = await loadProfile();
-  const { data, error } = await supabase.from("farms").select("*").order("created_at");
-  if (error) {
-    return { farms: [] as FarmRecord[], displayName, units, userEmail: user.email ?? "", error: error.message };
+  const supabase = await getSupabase();
+  const [profile, farmsRes] = await Promise.all([
+    loadProfile(),
+    supabase.from("farms").select("*").order("created_at"),
+  ]);
+  if (farmsRes.error) {
+    return {
+      farms: [] as FarmRecord[],
+      displayName: profile.displayName,
+      units: profile.units,
+      approved: profile.approved,
+      enabledSections: profile.enabledSections,
+      userEmail: profile.user.email ?? "",
+      error: farmsRes.error.message,
+    };
   }
-  return { farms: (data ?? []) as FarmRecord[], displayName, units, userEmail: user.email ?? "", error: null };
+  return {
+    farms: (farmsRes.data ?? []) as FarmRecord[],
+    displayName: profile.displayName,
+    units: profile.units,
+    approved: profile.approved,
+    enabledSections: profile.enabledSections,
+    userEmail: profile.user.email ?? "",
+    error: null,
+  };
 }
