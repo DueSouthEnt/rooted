@@ -24,13 +24,13 @@ const steps = [
     title: "Choose what will grow",
     body: "On What will grow, tick Growing this year for the flowers you want, such as sweet pea, cosmos and dahlia. The tick is this year's list. It does not put a flower on a bed. If the flower is not in the catalogue, use Add your own flower. It stays on this farm, and you can edit or delete it later.",
     src: "/guide/flowers-grow.png",
-    alt: "What will grow, with Growing this year ticked and the Add to Plantings and Add your own flower buttons.",
+    alt: "What will grow, with Growing this year ticked and the Add planting and Add your own flower buttons.",
   },
   {
     title: "Add the planting",
-    body: "Add to Plantings opens the form with that flower filled in. Set the dates and save. The planting then waits for a bed. You can still add one from Plantings.",
+    body: "Add planting opens the form with that flower filled in. Set the dates and save. The planting then waits for a bed. You can still add one from Plantings.",
     src: "/guide/flowers-planting.png",
-    alt: "The Add a planting form opened from Add to Plantings, with the flower already filled in.",
+    alt: "The planting form opened from Add planting, with the flower already filled in.",
   },
   {
     title: "Put it on the year plan",

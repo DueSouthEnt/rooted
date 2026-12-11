@@ -382,7 +382,7 @@ export function YearTimeline({
         </p>
       ) : null}
       <div className="grid items-start gap-4 xl:grid-cols-[260px_minmax(0,1fr)]">
-        <aside className="rounded-2xl border border-border bg-card p-3" data-testid="unplanted-tray">
+        <aside className="self-start rounded-2xl border border-border bg-card p-3 xl:sticky xl:top-16 xl:z-30 xl:max-h-[calc(100dvh-5rem)] xl:overflow-y-auto" data-testid="unplanted-tray">
           <p className="font-heading text-xl">Unplanted</p>
           <p className="mt-1 text-xs text-muted-foreground">Create them here first. Drag onto a bed that is free for the whole spell. The bar keeps these dates.</p>
           <ul className="mt-3 space-y-2">
@@ -452,9 +452,9 @@ export function YearTimeline({
             {trayGroups.length === 0 && visibleSuggestions.length === 0 ? <li className="text-sm text-muted-foreground">Nothing waiting. Add a planting and it will sit here.</li> : null}
           </ul>
         </aside>
-        <div ref={gridRef} className="max-h-[72vh] overflow-auto rounded-2xl border border-border bg-card" data-testid="bed-grid">
+        <div ref={gridRef} className="overflow-x-auto overflow-y-clip rounded-2xl border border-border bg-card" data-testid="bed-grid">
           <div className="min-w-[920px]">
-            <div className="sticky top-0 z-20 grid grid-cols-[12rem_minmax(0,1fr)] border-b bg-card">
+            <div className="sticky top-16 z-20 grid grid-cols-[12rem_minmax(0,1fr)] border-b bg-card">
               <div className="sticky left-0 z-30 border-r bg-card px-3 py-2 text-xs text-muted-foreground">Bed</div>
               <div>
                 <div className="flex">
@@ -780,7 +780,7 @@ function trayDetail(planting: PlantingDates): string {
   return `${planting.variety || "Garden mix"} · out ${formatDateShort(planting.fieldDate)} · ${beds}`;
 }
 
-function groupTray(plantings: PlantingDates[]): Array<{ kind: "single"; planting: PlantingDates } | { kind: "group"; id: string; plantings: PlantingDates[] }> {
+export function groupTray(plantings: PlantingDates[]): Array<{ kind: "single"; planting: PlantingDates } | { kind: "group"; id: string; plantings: PlantingDates[] }> {
   const groups = new Map<string, PlantingDates[]>();
   const singles: PlantingDates[] = [];
   for (const planting of plantings) {
@@ -791,7 +791,7 @@ function groupTray(plantings: PlantingDates[]): Array<{ kind: "single"; planting
       groups.set(planting.successionGroup, list);
     }
   }
-  return [
+  const items: Array<{ kind: "single"; planting: PlantingDates } | { kind: "group"; id: string; plantings: PlantingDates[] }> = [
     ...[...groups.entries()].map(([id, list]) => ({
       kind: "group" as const,
       id,
@@ -799,6 +799,18 @@ function groupTray(plantings: PlantingDates[]): Array<{ kind: "single"; planting
     })),
     ...singles.map((planting) => ({ kind: "single" as const, planting })),
   ];
+  items.sort((a, b) => comparePlantingName(trayLabel(a), trayLabel(b)));
+  return items;
+}
+
+function trayLabel(item: { kind: "single"; planting: PlantingDates } | { kind: "group"; plantings: PlantingDates[] }): { flowerName: string; variety: string } {
+  const planting = item.kind === "single" ? item.planting : item.plantings[0];
+  return { flowerName: planting?.flowerName ?? "", variety: planting?.variety ?? "" };
+}
+
+/** A to Z by flower, then variety. Case does not change the order. */
+export function comparePlantingName(a: { flowerName: string; variety: string }, b: { flowerName: string; variety: string }): number {
+  return a.flowerName.localeCompare(b.flowerName, "en-GB", { sensitivity: "base" }) || a.variety.localeCompare(b.variety, "en-GB", { sensitivity: "base" });
 }
 
 function plantingsByBed(plantings: PlantingDates[]): Map<string, PlantingDates[]> {
