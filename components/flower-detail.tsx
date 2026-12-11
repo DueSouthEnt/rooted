@@ -44,7 +44,7 @@ export function FlowerDetail({
       </header>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="h-11 rounded-full bg-primary px-4 text-sm text-primary-foreground" onClick={() => setOpen(true)}>
-          Add to Plantings
+          Add planting
         </button>
         {current.userCreated ? (
           <button type="button" className="h-11 rounded-full border border-border px-4 text-sm" onClick={() => setEditing(true)}>

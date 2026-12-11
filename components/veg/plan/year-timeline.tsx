@@ -129,7 +129,13 @@ export function YearTimeline({
   );
   const knownBeds = new Set(slots.map((bed) => bed.id));
   const placed = shown.filter((planting) => planting.beds.some((bed) => knownBeds.has(bed.id)));
-  const unassigned = shown.filter((planting) => !planting.beds.some((bed) => knownBeds.has(bed.id)));
+  const unassigned = shown
+    .filter((planting) => !planting.beds.some((bed) => knownBeds.has(bed.id)))
+    .sort(
+      (a, b) =>
+        ukCropName(a.cropName).localeCompare(ukCropName(b.cropName), "en-GB", { sensitivity: "base" }) ||
+        a.cultivar.localeCompare(b.cultivar, "en-GB", { sensitivity: "base" }),
+    );
   const occupancy: BedOccupancy[] = rows.flatMap((planting) =>
     planting.beds.map((bed) => ({
       plantingId: planting.id,
@@ -370,7 +376,7 @@ export function YearTimeline({
       <div className="grid gap-4 lg:grid-cols-[188px_minmax(0,1fr)]">
         <aside
           ref={listRef}
-          className="rounded-xl border bg-card p-3"
+          className="self-start rounded-xl border bg-card p-3 lg:sticky lg:top-16 lg:z-30 lg:max-h-[calc(100dvh-5rem)] lg:overflow-y-auto"
           data-testid="unassigned-list"
           data-drop-hot="false"
         >

@@ -422,7 +422,7 @@ function PlantingForm({
       ) : null}
       {error ? <p className="text-sm text-destructive" data-testid="planting-error">{error}</p> : null}
       <button type="button" disabled={busy} onClick={() => void save(false)} className="h-11 rounded-full bg-primary px-4 text-sm text-primary-foreground" data-testid="save-planting">
-        {busy ? "Saving…" : editing ? "Save changes" : "Add to unplanted"}
+        {busy ? "Saving…" : editing ? "Save changes" : "Add planting"}
       </button>
       {editing && placed > 0 ? (
         <button type="button" disabled={busy} onClick={() => void unplace()} className="h-11 rounded-full border border-border bg-background px-4 text-sm" data-testid="remove-from-bed">

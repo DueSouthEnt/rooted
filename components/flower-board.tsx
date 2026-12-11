@@ -269,7 +269,7 @@ function FlowerRow({
           Growing this year
         </label>
         <button type="button" className="h-11 rounded-full bg-primary px-4 text-sm text-primary-foreground" onClick={onPlant}>
-          Add to Plantings
+          Add planting
         </button>
         {onEdit ? (
           <button type="button" className="h-11 rounded-full border border-border px-4 text-sm" onClick={onEdit}>
